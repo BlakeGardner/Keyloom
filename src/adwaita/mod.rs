@@ -11,14 +11,16 @@
 //! ships yet: so far it has the window and its header, the toolbar
 //! with its pickers, layers, and applications, the deck with its zoom,
 //! the key editor, the remaps list, the tester, the shortcuts, the log
-//! and the window list in windows of their own, the About dialog, and
-//! toasts. Setup, and keeping settings, are still to come.
+//! and the window list in windows of their own, first-run setup and
+//! its undoing, the About dialog, and toasts. Keeping settings between
+//! sessions is still to come.
 
 mod deck;
 mod editor;
 mod header;
 mod picker;
 mod remaps;
+mod setup;
 mod shortcuts;
 mod side;
 mod style;
@@ -265,6 +267,9 @@ pub struct Shell {
     confirming: Option<(adw::AlertDialog, Message, Message, Option<Message>)>,
     /// The notice that a key to remap is being listened for.
     choosing: Option<adw::AlertDialog>,
+    /// First-run setup, and its undoing, while each is open.
+    setup: Option<setup::SetupDialog>,
+    removal: Option<setup::RemovalDialog>,
     /// The remaps list, while it is open.
     remaps: Option<remaps::RemapsDialog>,
     view_remaps: gtk::Button,
@@ -462,6 +467,31 @@ impl Shell {
             && let Some((dialog, ..)) = self.confirming.take()
         {
             dialog.force_close();
+        }
+
+        // First-run setup and its undoing, each open while the
+        // application has it so.
+        match &app.setup {
+            Some(setup) => self
+                .setup
+                .get_or_insert_with(|| setup::SetupDialog::open(root, sender))
+                .refresh(setup, sender),
+            None => {
+                if let Some(setup) = self.setup.take() {
+                    setup.close();
+                }
+            }
+        }
+        match &app.removal {
+            Some(removal) => self
+                .removal
+                .get_or_insert_with(|| setup::RemovalDialog::open(root, sender))
+                .refresh(removal, sender),
+            None => {
+                if let Some(removal) = self.removal.take() {
+                    removal.close();
+                }
+            }
         }
 
         // The remaps list, and under the deck the way into it.
@@ -888,6 +918,8 @@ impl Component for Shell {
             about: None,
             confirming: None,
             choosing: None,
+            setup: None,
+            removal: None,
             remaps: None,
             view_remaps: gtk::Button::new(),
             log: None,

@@ -270,6 +270,16 @@ const RULES: &str = "
 }
 .chord.recording { border-color: @kl_accent; background-color: @kl_mapped_bottom; }
 .side-banner { padding: 12px 14px; }
+.detail-block { padding: 10px 12px; font-size: 11.5px; }
+/* Setup's progress: a dot a page, the current one a dash. */
+.progress-dot {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 3px;
+  background-color: alpha(currentColor, 0.16);
+}
+.progress-dot.done { background-color: alpha(@kl_accent, 0.45); }
+.progress-dot.current { min-width: 18px; background-color: @kl_accent; }
 .scope-chip { padding: 5px 12px; border-radius: 8px; font-weight: 600; }
 .scope-bar { padding: 12px 16px; }
 ";

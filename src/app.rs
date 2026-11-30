@@ -39,6 +39,7 @@ use crate::zoom;
 
 pub mod effect;
 pub mod log;
+pub mod setup_view;
 #[cfg(feature = "cosmic")]
 mod shell;
 pub mod window_list;
@@ -5053,6 +5054,8 @@ fn opens_setup_on_launch(state: SetupState) -> bool {
 
 #[cfg(all(test, feature = "cosmic"))]
 mod e2e;
+#[cfg(test)]
+pub mod fixtures;
 #[cfg(all(test, feature = "cosmic"))]
 mod screenshots;
 #[cfg(all(test, feature = "cosmic"))]
