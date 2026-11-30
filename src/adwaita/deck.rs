@@ -2,8 +2,8 @@
 //! placed and sized from the key model, at the deck's zoom.
 //!
 //! The widgets are built once for a deck and a scale, and afterwards
-//! only told what changed ([`Deck::refresh`]): a cap's legend, and
-//! whether it is remapped, selected, or held down.
+//! only told what changed ([`Deck::refresh`]): a cap's legends, its
+//! marks, and whether it is remapped, selected, or held down.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -28,8 +28,15 @@ struct Cap {
     /// The printed legend, shown small above a remapped key's action.
     original: gtk::Label,
     main: gtk::Label,
+    /// The printed second legend: the word under a symbol, the F
+    /// number under a media key.
+    sub: gtk::Label,
     /// What else the key does: held, swapped, holding a layer.
     note: gtk::Label,
+    /// How many shortcuts start from the key, in a corner.
+    badge: gtk::Label,
+    /// The mark of a key remapped differently in a scope not shown.
+    elsewhere: gtk::Box,
 }
 
 pub struct Deck {
@@ -123,6 +130,20 @@ impl Deck {
             };
             cap.note.set_visible(note.is_some());
             cap.note.set_label(note.as_deref().unwrap_or_default());
+            // The second legend is shown where a plain cap has room.
+            cap.sub
+                .set_visible(!cap.original.is_visible() && note.is_none());
+
+            // A layer's deck is about the layer alone.
+            let shortcuts = if layer.is_some() {
+                0
+            } else {
+                app.combos_for(&model::key_name(cap.code)).len()
+            };
+            cap.badge.set_visible(shortcuts > 0);
+            cap.badge.set_label(&shortcut_badge(shortcuts));
+            cap.elsewhere
+                .set_visible(layer.is_none() && app.other_scopes(cap.code) > 0);
 
             let mapped = mapping.is_some() || holds_layer;
             set_class(&cap.button, "mapped", mapped && (own || holds_layer));
@@ -162,10 +183,32 @@ impl Deck {
                 legends.set_valign(gtk::Align::Center);
                 legends.append(&original);
                 legends.append(&main);
+                // A short cap has no room for a second line.
+                let sub = legend("cap-sub");
+                if !key.sub.is_empty() && key.h >= 1.0 {
+                    sub.set_label(key.sub);
+                    legends.append(&sub);
+                }
                 legends.append(&note);
 
+                // The marks sit in the cap's corners, over its legends,
+                // and take no presses from it.
+                let badge = legend("cap-badge");
+                badge.set_halign(gtk::Align::End);
+                badge.set_valign(gtk::Align::Start);
+                badge.set_can_target(false);
+                let elsewhere = gtk::Box::builder()
+                    .css_classes(["cap-dot"])
+                    .halign(gtk::Align::Start)
+                    .valign(gtk::Align::Start)
+                    .can_target(false)
+                    .build();
+                let face = gtk::Overlay::builder().child(&legends).build();
+                face.add_overlay(&badge);
+                face.add_overlay(&elsewhere);
+
                 let button = gtk::Button::builder()
-                    .child(&legends)
+                    .child(&face)
                     .css_classes(["cap"])
                     .tooltip_text(model::key_name(key.code))
                     .width_request(px(key.w * UNIT - GAP))
@@ -188,7 +231,10 @@ impl Deck {
                     button,
                     original,
                     main,
+                    sub,
                     note,
+                    badge,
+                    elsewhere,
                 }
             })
             .collect();
@@ -203,11 +249,22 @@ fn signature(keys: &[KeyCap], scale: f32) -> u64 {
     for key in keys {
         key.code.hash(&mut hasher);
         key.label.hash(&mut hasher);
+        key.sub.hash(&mut hasher);
         for part in [key.x, key.y, key.w, key.h, key.gx] {
             part.to_bits().hash(&mut hasher);
         }
     }
     hasher.finish()
+}
+
+/// The mark of a key that shortcuts start from: their number, when
+/// there is more than one.
+fn shortcut_badge(shortcuts: usize) -> String {
+    if shortcuts > 1 {
+        format!("{shortcuts}⌘")
+    } else {
+        "⌘".to_owned()
+    }
 }
 
 /// One line of a cap's legend. It may be cut short rather than widen

@@ -285,6 +285,15 @@ impl Driver {
             .collect()
     }
 
+    /// How many widgets with a style class are drawn: the marks a cap
+    /// carries have no text to find them by.
+    pub fn marked(&self, class: &str) -> usize {
+        self.drawn()
+            .iter()
+            .filter(|widget| widget.has_css_class(class))
+            .count()
+    }
+
     /// Press the control showing `text` (or, for a button with only an
     /// icon, named `text` by its tooltip). Fails when there is none.
     #[track_caller]

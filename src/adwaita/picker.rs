@@ -411,6 +411,22 @@ mod tests {
     }
 
     #[gtk::test]
+    fn a_key_remapped_for_one_application_is_marked_everywhere_else() {
+        let driver = picking();
+        driver.press("Firefox");
+        driver.press_last("Add");
+        driver.press("Caps");
+        driver.press("Escape");
+        driver.press("Done");
+        assert_eq!(driver.marked("cap-dot"), 0, "the remap shown needs no mark");
+
+        driver.deliver(Message::SetAppScope(None));
+
+        assert_eq!(driver.marked("cap-dot"), 1, "Caps differs in Firefox");
+        driver.capture("deck-differs-elsewhere");
+    }
+
+    #[gtk::test]
     fn searching_narrows_the_list() {
         let driver = picking();
 

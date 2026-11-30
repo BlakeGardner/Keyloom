@@ -735,6 +735,19 @@ mod tests {
     }
 
     #[gtk::test]
+    fn a_key_that_shortcuts_start_from_is_marked_on_the_deck() {
+        let driver = a_recorded_shortcut();
+        driver.press("Done");
+        driver.wait_for(|driver| driver.app().edit_rule.is_none());
+
+        driver.press("Keyboard");
+
+        driver.expect_shown(&["⌘"]);
+        assert_eq!(driver.marked("cap-badge"), 1, "only C starts a shortcut");
+        driver.capture("deck-shortcut-badge");
+    }
+
+    #[gtk::test]
     fn a_group_can_ignore_other_modifiers() {
         let driver = a_recorded_shortcut();
 

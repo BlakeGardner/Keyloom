@@ -182,8 +182,6 @@ pub enum Input {
     LogScrolled(bool),
     /// The button on the toast was pressed.
     ToastPressed,
-    /// The desktop switched between light and dark.
-    AppearanceChanged,
 }
 
 /// How a confirmation was answered.
@@ -307,9 +305,6 @@ pub struct Shell {
     /// What the toast's button sends.
     toast_press: Option<Message>,
     theme_css: gtk::CssProvider,
-    /// The watch on the desktop's appearance. It is on an object that
-    /// outlives the window, so the shell has to take it off again.
-    appearance: Option<glib::SignalHandlerId>,
 }
 
 impl Shell {
@@ -903,13 +898,9 @@ impl Component for Shell {
         // DECK_PADDING is a small whole number of pixels.
         app.borrow_mut().set_deck_margin(2.0 * DECK_PADDING as f32);
 
-        let manager = adw::StyleManager::default();
         let theme_css = gtk::CssProvider::new();
-        theme_css.load_from_string(&style::theme(manager.is_dark()));
+        theme_css.load_from_string(style::RULES);
         style::install(&theme_css);
-        let appearance = sender.clone();
-        let appearance =
-            manager.connect_dark_notify(move |_| appearance.input(Input::AppearanceChanged));
 
         let mut model = Self {
             app,
@@ -941,7 +932,6 @@ impl Component for Shell {
             toast_shown: None,
             toast_press: None,
             theme_css,
-            appearance: Some(appearance),
         };
         let deck = &model.deck.widget().clone();
         let toasts = &model.toasts.clone();
@@ -1061,10 +1051,6 @@ impl Component for Shell {
                 let capture = !self.app.borrow().capture;
                 self.deliver(Message::SetCapture(capture), &sender, root);
             }
-            Input::AppearanceChanged => {
-                let dark = adw::StyleManager::default().is_dark();
-                self.theme_css.load_from_string(&style::theme(dark));
-            }
         }
     }
 
@@ -1080,9 +1066,6 @@ impl Component for Shell {
     /// Undo what `init` attached to things that outlive the window: a
     /// message sent to a shell that is gone is a panic.
     fn shutdown(&mut self, _: &mut Self::Widgets, _: relm4::Sender<Self::Output>) {
-        if let Some(watch) = self.appearance.take() {
-            adw::StyleManager::default().disconnect(watch);
-        }
         style::uninstall(&self.theme_css);
         self.deck.shutdown();
         // The side windows go with the main one.

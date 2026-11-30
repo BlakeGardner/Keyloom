@@ -624,6 +624,24 @@ mod tests {
     }
 
     #[gtk::test]
+    fn a_deck_prints_its_keys_second_legends() {
+        let driver = Driver::start();
+        assert!(!driver.shows("caps lock"));
+
+        let size = driver.app().size_label();
+        driver.press(&size);
+        driver.press("Apple · Compact");
+
+        driver.expect_shown(&["⇪", "caps lock"]);
+        driver.capture("deck-second-legends");
+        // A remapped key's second line says what it was, not its word.
+        driver.press("⇪");
+        driver.press("Escape");
+        driver.press("Done");
+        assert!(!driver.shows("caps lock"));
+    }
+
+    #[gtk::test]
     fn the_size_picker_changes_the_deck() {
         let driver = Driver::start();
         let full = driver.caps().len();
