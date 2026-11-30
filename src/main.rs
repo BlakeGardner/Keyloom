@@ -38,14 +38,17 @@ fn main() -> cosmic::iced::Result {
         // tokens in `ui::theme` adapt to the mode.
         .theme(startup_theme())
         // Fit the 100% keyboard deck like a purpose-built tool.
-        .size(app::WINDOW_SIZE)
+        .size(cosmic::iced::Size::new(
+            app::WINDOW_SIZE.width,
+            app::WINDOW_SIZE.height,
+        ))
         .size_limits(
             cosmic::iced::core::layout::Limits::NONE
                 .min_width(app::MIN_WINDOW_SIZE.width)
                 .min_height(app::MIN_WINDOW_SIZE.height),
         );
 
-    cosmic::app::run::<app::App>(settings, ())
+    cosmic::app::run::<app::Shell>(settings, ())
 }
 
 /// The theme to start from, always one libcosmic treats as the system's.

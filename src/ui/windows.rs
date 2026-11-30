@@ -5,13 +5,12 @@
 //! it does not apply, this shows the id remapping actually sees.
 //! Every value can be selected and copied (right-click offers Copy).
 
-use cosmic::Application;
 use cosmic::iced::core::text::Wrapping;
 use cosmic::iced::{Alignment, Border, Color, Font, Length, Size, window};
 use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
-use crate::app::{App, Message};
+use crate::app::Message;
 use crate::apps::{self, Window};
 use crate::ui::keyboard_view::rule;
 use crate::ui::theme::{ghost_button, muted, oklch, success, white};
@@ -34,7 +33,6 @@ pub fn settings() -> window::Settings {
 /// The window list while it is open.
 #[derive(Clone, Debug)]
 pub struct WindowListView {
-    pub id: window::Id,
     /// xremap's latest answer, once one came.
     pub list: Option<apps::WindowList>,
     /// The rows were just copied, which the Copy button acknowledges
@@ -46,9 +44,8 @@ pub struct WindowListView {
 }
 
 impl WindowListView {
-    pub fn new(id: window::Id) -> Self {
+    pub fn new() -> Self {
         Self {
-            id,
             list: None,
             copied: false,
             copies: 0,
@@ -95,8 +92,7 @@ impl WindowListView {
 }
 
 /// The whole window: its header, then the list.
-pub fn window<'a>(app: &'a App, view: &'a WindowListView) -> Element<'a, Message> {
-    let focused = app.core().focused_window() == Some(view.id);
+pub fn window(view: &WindowListView, focused: bool) -> Element<'_, Message> {
     let mut header = widget::header_bar()
         .title(TITLE)
         .focused(focused)
@@ -352,7 +348,7 @@ mod tests {
     }
 
     fn open() -> WindowListView {
-        WindowListView::new(window::Id::unique())
+        WindowListView::new()
     }
 
     #[test]

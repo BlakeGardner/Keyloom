@@ -10,9 +10,9 @@
 
 use std::path::PathBuf;
 
-use cosmic::Application;
+use cosmic::app::Core;
 use cosmic::iced::core::Size;
-use cosmic::widget;
+use cosmic::{Application, Element, widget};
 
 use super::*;
 use crate::install;
@@ -21,28 +21,28 @@ use crate::setup::{Facts, GroupCheck, Step, UinputCheck, UnitCheck, XremapCheck}
 
 /// The window's default size, in logical pixels, so pages get exactly
 /// the room they have at runtime, clipping included.
-pub const WINDOW: Size = WINDOW_SIZE;
+pub const WINDOW: Size = Size::new(WINDOW_SIZE.width, WINDOW_SIZE.height);
 
 /// The smallest the window can be made.
-pub const MIN_WINDOW: Size = MIN_WINDOW_SIZE;
+pub const MIN_WINDOW: Size = Size::new(MIN_WINDOW_SIZE.width, MIN_WINDOW_SIZE.height);
 
 /// The window as the runtime composes it: the header bar with the
 /// application's own header widgets, the content beneath, and any
 /// dialog centered over both (`libcosmic/src/app/mod.rs`).
 pub fn window(app: &App) -> Element<'_, Message> {
     let mut header = widget::header_bar();
-    for element in app.header_start() {
+    for element in ui::header::start(app) {
         header = header.start(element);
     }
-    for element in app.header_center() {
+    for element in ui::header::center(app) {
         header = header.center(element);
     }
-    for element in app.header_end() {
+    for element in ui::header::end(app) {
         header = header.end(element);
     }
     let column = widget::column::with_capacity(2)
         .push(header)
-        .push(app.view());
+        .push(ui::view(app));
     let mut popover = widget::popover(column).modal(true);
     if let Some(dialog) = app.dialog() {
         popover = popover.popup(dialog);
@@ -50,18 +50,17 @@ pub fn window(app: &App) -> Element<'_, Message> {
     popover.into()
 }
 
-/// The log window as the runtime composes it ([`App::view_window`]):
-/// it draws its own header.
+/// The log window as the runtime composes it
+/// (`Shell::view_window`): it draws its own header.
 pub fn log_window(app: &App) -> Element<'_, Message> {
-    let log = app.log.as_ref().expect("the log window is open");
-    app.view_window(log.id)
+    ui::log::window(app.log.as_ref().expect("the log window is open"), false)
 }
 
 /// The window list's window as the runtime composes it
-/// ([`App::view_window`]): it draws its own header.
+/// (`Shell::view_window`): it draws its own header.
 pub fn window_list_window(app: &App) -> Element<'_, Message> {
     let view = app.window_list.as_ref().expect("the window list is open");
-    app.view_window(view.id)
+    ui::windows::window(view, false)
 }
 
 /// What xremap lists for a desktop with a terminal, two browser
@@ -246,7 +245,7 @@ pub mod systems {
 /// The application as tests start it: nothing read from or written to
 /// the user's configuration, and setup closed.
 pub fn app() -> App {
-    App::init(Core::default(), ()).0
+    Shell::init(Core::default(), ()).0.app
 }
 
 /// The wizard open on a page with the checks done (or, without facts,

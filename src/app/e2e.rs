@@ -29,7 +29,7 @@
 
 use std::cell::Cell;
 
-use cosmic::Application;
+use cosmic::Element;
 use cosmic::iced::core::{Event, Pixels, Point, Rectangle, Settings, Size, keyboard, mouse};
 use iced_test::Simulator;
 use iced_test::selector::{Candidate, Target};
@@ -66,6 +66,8 @@ pub type Recorder = Option<Box<dyn FnMut(&App, &str)>>;
 /// The application, driven through its interface.
 pub struct Driver {
     pub app: App,
+    /// What the last message delivered asked for; none of it is done.
+    pub asked: Vec<Effect>,
     /// The window driven: the main one, or the log's.
     surface: fn(&App) -> Element<'_, Message>,
     /// The window's size; pages taller than it scroll.
@@ -85,6 +87,7 @@ impl Driver {
     pub fn with_recorder(app: App, recorder: Recorder) -> Self {
         Self {
             app,
+            asked: Vec::new(),
             surface: window,
             viewport: WINDOW,
             name: String::new(),
@@ -291,9 +294,9 @@ impl Driver {
     /// own: what a control emitted, the outcome of a fix, or what the
     /// checks found.
     pub fn deliver(&mut self, message: Message) {
-        // The task is what the fix or the checks would do to the
-        // system; it is never run.
-        let _task = self.app.update(message);
+        // What it asks for is what the fix or the checks would do to
+        // the system; it is kept to be read, and never done.
+        self.asked = self.app.update(message).into_iter().collect();
     }
 
     /// A fix that worked, and the checks agreeing afterwards.
@@ -1780,18 +1783,24 @@ fn the_log_opens_from_the_menu_in_one_window_of_its_own() {
     driver.click("Troubleshooting");
     driver.click("Remapping log");
     assert!(driver.app.popover.is_none());
-    let id = driver.app.log.as_ref().expect("the log window is open").id;
+    assert!(driver.app.log.is_some(), "the log is open");
+    assert!(matches!(
+        driver.asked.as_slice(),
+        [Effect::Window(SideWindow::Log, WindowAction::Open)]
+    ));
 
     // Asking again brings the open window forward instead.
     driver.click("⋯");
     driver.click("Troubleshooting");
     driver.click("Remapping log");
-    assert_eq!(driver.app.log.as_ref().map(|log| log.id), Some(id));
+    assert!(matches!(
+        driver.asked.as_slice(),
+        [Effect::Window(SideWindow::Log, WindowAction::Focus)]
+    ));
 
-    // Closing it, however it is closed, ends following the log.
-    driver.deliver(Message::LogClosed(window::Id::unique()));
-    assert!(driver.app.log.is_some(), "another window closing");
-    driver.deliver(Message::LogClosed(id));
+    // Closing it, however it is closed, ends following the log. (Which
+    // window closed is the shell's to tell: see `shell::tests`.)
+    driver.deliver(Message::LogClosed);
     assert!(driver.app.log.is_none());
 }
 
@@ -2133,30 +2142,24 @@ fn the_window_list_opens_from_the_menu_in_one_window_of_its_own() {
     driver.click("Troubleshooting");
     driver.click("Window list");
     assert!(driver.app.popover.is_none());
-    let id = driver
-        .app
-        .window_list
-        .as_ref()
-        .expect("the window list is open")
-        .id;
+    assert!(driver.app.window_list.is_some(), "the window list is open");
+    assert!(matches!(
+        driver.asked.as_slice(),
+        [Effect::Window(SideWindow::WindowList, WindowAction::Open)]
+    ));
 
     // Asking again brings the open window forward instead.
     driver.click("⋯");
     driver.click("Troubleshooting");
     driver.click("Window list");
-    assert_eq!(
-        driver.app.window_list.as_ref().map(|view| view.id),
-        Some(id)
-    );
     assert!(matches!(
-        driver.app.on_close_requested(id),
-        Some(Message::WindowListClosed(closed)) if closed == id
+        driver.asked.as_slice(),
+        [Effect::Window(SideWindow::WindowList, WindowAction::Focus)]
     ));
 
-    // Closing it, however it is closed, stops asking xremap.
-    driver.deliver(Message::WindowListClosed(window::Id::unique()));
-    assert!(driver.app.window_list.is_some(), "another window closing");
-    driver.deliver(Message::WindowListClosed(id));
+    // Closing it, however it is closed, stops asking xremap. (Which
+    // window closed is the shell's to tell: see `shell::tests`.)
+    driver.deliver(Message::WindowListClosed);
     assert!(driver.app.window_list.is_none());
 }
 

@@ -1,7 +1,12 @@
 //! Application state and update logic for the Keyloom GUI.
 //!
+//! Nothing here names a toolkit: [`App`] holds the state, [`App::update`]
+//! changes it and says what else a message asks for ([`Effects`]), and
+//! [`Shell`] is the libcosmic application that draws it and does what
+//! is asked.
+//!
 //! The interface follows the design export in `design/`. Profiles with
-//! their mappings and layers persist via cosmic-config, and every
+//! their mappings and layers persist in a [`Store`], and every
 //! change regenerates the xremap configuration written to the user's
 //! config directory and restarts the xremap user service (debounced)
 //! so it takes effect; shortcut groups are still previewed in memory
@@ -11,16 +16,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use cosmic::app::{Core, Task};
-use cosmic::cosmic_config::{self, ConfigSet, CosmicConfigEntry};
 use cosmic::iced::futures::{Stream, StreamExt};
-use cosmic::iced::widget::operation::snap_to_end;
-use cosmic::iced::{Event, Size, Subscription, event, keyboard as iced_keyboard, window};
-use cosmic::prelude::*;
 
 use crate::apps;
 use crate::config::{
-    self, DeckZoom, KeyboardLayouts, KeyloomConfig, LayoutOverride, ProfileState, SetupState,
+    DeckZoom, KeyboardLayouts, KeyloomConfig, LayoutOverride, ProfileState, SetupState, Store,
 };
 use crate::journal;
 use crate::keyboard;
@@ -37,12 +37,31 @@ use crate::ui::model::{
 use crate::ui::zoom;
 use crate::xremap::{self, Replace, WriteOutcome};
 
+pub mod effect;
+mod shell;
+
+pub use effect::{Effect, Effects, NameField, SideWindow, WindowAction};
+pub use shell::Shell;
+
 /// The window's size at launch, in logical pixels: room for the 100%
 /// deck at its natural size, like a purpose-built tool.
-pub const WINDOW_SIZE: Size = Size::new(1210.0, 620.0);
+pub const WINDOW_SIZE: WindowSize = WindowSize::new(1210.0, 620.0);
 
 /// The smallest the window can be made.
-pub const MIN_WINDOW_SIZE: Size = Size::new(760.0, 480.0);
+pub const MIN_WINDOW_SIZE: WindowSize = WindowSize::new(760.0, 480.0);
+
+/// A window's size, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowSize {
+    pub width: f32,
+    pub height: f32,
+}
+
+impl WindowSize {
+    pub const fn new(width: f32, height: f32) -> Self {
+        Self { width, height }
+    }
+}
 
 /// How long the bottom sheet takes to open or close (the design's `kbRise`).
 const SHEET_ANIMATION: Duration = Duration::from_millis(220);
@@ -601,8 +620,8 @@ pub enum Message {
     LogMaximize,
     LogMinimize,
     LogClose,
-    /// A window closed; the log's, it may be.
-    LogClosed(window::Id),
+    /// The log's window closed.
+    LogClosed,
     /// Open the window list's window (or bring it to the front).
     OpenWindowList,
     /// What xremap listed this time.
@@ -617,17 +636,14 @@ pub enum Message {
     WindowListMaximize,
     WindowListMinimize,
     WindowListClose,
-    /// A window closed; the window list's, it may be.
-    WindowListClosed(window::Id),
+    /// The window list's window closed.
+    WindowListClosed,
     /// Draw the deck one level larger or smaller, or fitted to the
     /// window again: from the menu, Ctrl+scroll over the deck, or Ctrl
     /// with +, −, or 0.
     Zoom(zoom::Step),
-    /// A zoom shortcut pressed in a window: the deck's zoom only when
-    /// that is the main window.
-    ZoomKey(window::Id, zoom::Step),
-    /// A window's new size, in logical pixels.
-    WindowResized(window::Id, Size),
+    /// The main window's new size.
+    WindowResized(WindowSize),
     /// A press inside a popup that no control took; nothing to do, but
     /// taking it keeps the popup open (`ui::popover_panel`).
     PopupPressed,
@@ -636,7 +652,6 @@ pub enum Message {
 
 /// The Keyloom application.
 pub struct App {
-    core: Core,
     // Navigation and overlays.
     pub view: View,
     pub popover: Option<Popover>,
@@ -774,12 +789,15 @@ pub struct App {
     /// When the last restart was issued, for pacing.
     last_apply: Option<Instant>,
     /// Persistent settings store (None when unavailable or in tests).
-    settings: Option<cosmic_config::Config>,
+    settings: Option<Box<dyn Store>>,
     /// How large the deck is drawn.
     pub zoom: DeckZoom,
     /// The window's size in logical pixels, for what fitting the deck
     /// amounts to.
-    window: Size,
+    window: WindowSize,
+    /// How much the toolkit pads the window's content on each side,
+    /// in logical pixels: room the deck does not have.
+    chrome_inset: f32,
 }
 
 impl App {
@@ -1194,7 +1212,7 @@ impl App {
     }
 
     /// Open first-run setup and start checking the system.
-    fn open_setup(&mut self) -> Task<Message> {
+    fn open_setup(&mut self) -> Effects {
         self.popover = None;
         self.rename = None;
         self.remaps_open = false;
@@ -1227,9 +1245,9 @@ impl App {
     /// toast says so; setup no longer counts as complete, and waits in
     /// the menu rather than opening on its own. Otherwise the dialog
     /// stays, says why, and looks again for what is left.
-    fn removal_done(&mut self, result: Result<(), setup::ActionError>) -> Task<Message> {
+    fn removal_done(&mut self, result: Result<(), setup::ActionError>) -> Effects {
         let Some(removal) = &mut self.removal else {
-            return Task::none();
+            return Effects::none();
         };
         removal.busy = false;
         match result {
@@ -1251,7 +1269,7 @@ impl App {
                         "Your profiles are kept. Set up remapping again from the menu."
                     },
                 );
-                Task::none()
+                Effects::none()
             }
             Err(err) => {
                 // A dismissed prompt needs no explaining; anything else
@@ -1272,7 +1290,7 @@ impl App {
         }
         self.setup_state = state;
         if let Some(settings) = &self.settings
-            && let Err(err) = settings.set("setup", state)
+            && let Err(err) = settings.save_setup(state)
         {
             eprintln!("keyloom: failed to save setup state: {err}");
         }
@@ -1281,18 +1299,18 @@ impl App {
     /// Run the fix a setup step offers; [`Message::SetupActed`]
     /// reports how it went. Steps without a fix do nothing, and so does
     /// every step while a fix is running or being confirmed.
-    fn setup_act(&mut self, step: setup::Step) -> Task<Message> {
+    fn setup_act(&mut self, step: setup::Step) -> Effects {
         let Some(setup) = &mut self.setup else {
-            return Task::none();
+            return Effects::none();
         };
         if setup.is_acting() {
-            return Task::none();
+            return Effects::none();
         }
         let Some(facts) = setup.facts.clone().filter(|facts| facts.can_fix(step)) else {
-            return Task::none();
+            return Effects::none();
         };
         let task = match step {
-            setup::Step::Xremap => cosmic::task::future(async move {
+            setup::Step::Xremap => Effects::run(async move {
                 Message::SetupActed {
                     step,
                     result: setup::install_xremap(&facts).await,
@@ -1300,16 +1318,16 @@ impl App {
             }),
             setup::Step::InputGroup => {
                 let Some(user) = facts.user else {
-                    return Task::none();
+                    return Effects::none();
                 };
-                cosmic::task::future(async move {
+                Effects::run(async move {
                     Message::SetupActed {
                         step,
                         result: setup::add_to_input_group(&user).await,
                     }
                 })
             }
-            setup::Step::Uinput => cosmic::task::future(async move {
+            setup::Step::Uinput => Effects::run(async move {
                 Message::SetupActed {
                     step,
                     result: setup::prepare_uinput().await,
@@ -1317,9 +1335,9 @@ impl App {
             }),
             setup::Step::Service => {
                 let Some(action) = facts.service_action() else {
-                    return Task::none();
+                    return Effects::none();
                 };
-                cosmic::task::future(async move {
+                Effects::run(async move {
                     Message::SetupActed {
                         step,
                         result: setup::run_service_action(action, &facts).await,
@@ -1340,9 +1358,9 @@ impl App {
     /// saw: a unit can be stopped without this session having stopped
     /// it (a previous run, or a `systemctl` in a terminal), and
     /// pressing the chip has to start it just the same.
-    fn set_remapping(&mut self, target: service::Remapping) -> Task<Message> {
+    fn set_remapping(&mut self, target: service::Remapping) -> Effects {
         self.switching = Some(target);
-        cosmic::task::future(async move {
+        Effects::run(async move {
             Message::RemappingSwitched {
                 target,
                 result: service::set(target).await,
@@ -1461,10 +1479,10 @@ impl App {
         }
         self.refresh_layout();
         self.popover = None;
-        // Tests may supply an isolated store; init never opens real settings
+        // Tests may supply an isolated store; the real one is never opened
         // in a test, and display preferences have no external side effects.
         if let Some(settings) = &self.settings
-            && let Err(err) = settings.set("keyboard_layouts", &self.keyboard_layouts)
+            && let Err(err) = settings.save_keyboard_layouts(&self.keyboard_layouts)
         {
             eprintln!("keyloom: failed to save keyboard layouts: {err}");
             self.flash("Could not save keyboard layout", err.to_string());
@@ -1476,19 +1494,7 @@ impl App {
     /// fitted deck starts, and what the menu's `−` and `+` offer.
     pub fn fit_percent(&self) -> f32 {
         let (natural_width, _) = model::deck_size(&self.deck);
-        // libcosmic pads the content on both sides of the window (its
-        // own default when the app sets none).
-        let window = &self.core.window;
-        let border = if window.content_container {
-            f32::from(
-                window
-                    .border_padding
-                    .unwrap_or(if window.is_maximized { 8 } else { 7 }),
-            )
-        } else {
-            0.0
-        };
-        let room = ui::keyboard_view::deck_room(self.window.width - 2.0 * border);
+        let room = ui::keyboard_view::deck_room(self.window.width - 2.0 * self.chrome_inset);
         zoom::fit_factor(natural_width, room) * 100.0
     }
 
@@ -1500,7 +1506,7 @@ impl App {
         }
         self.zoom = zoom;
         if let Some(settings) = &self.settings
-            && let Err(err) = settings.set("deck_zoom", zoom)
+            && let Err(err) = settings.save_deck_zoom(zoom)
         {
             eprintln!("keyloom: failed to save the keyboard zoom: {err}");
             self.flash("Could not save the keyboard zoom", err.to_string());
@@ -1618,48 +1624,24 @@ impl App {
 
     /// Open the remapping log in its own window, or bring the open one
     /// to the front.
-    fn open_log(&mut self) -> Task<Message> {
+    fn open_log(&mut self) -> Effects {
         self.popover = None;
-        if let Some(log) = &self.log {
-            return window::gain_focus(log.id);
+        if self.log.is_some() {
+            return Effect::Window(SideWindow::Log, WindowAction::Focus).into();
         }
-        let (id, opened) = window::open(ui::log::settings());
-        self.log = Some(ui::log::LogWindow::new(id));
-        Task::batch([
-            opened.discard(),
-            self.set_window_title(ui::log::TITLE.to_owned(), id),
-        ])
-    }
-
-    /// Whether `id` is the log window's.
-    fn is_log_window(&self, id: window::Id) -> bool {
-        self.log.as_ref().is_some_and(|log| log.id == id)
+        self.log = Some(ui::log::LogWindow::new());
+        Effect::Window(SideWindow::Log, WindowAction::Open).into()
     }
 
     /// Open the window list in its own window, or bring the open one to
     /// the front.
-    fn open_window_list(&mut self) -> Task<Message> {
+    fn open_window_list(&mut self) -> Effects {
         self.popover = None;
-        if let Some(list) = &self.window_list {
-            return window::gain_focus(list.id);
+        if self.window_list.is_some() {
+            return Effect::Window(SideWindow::WindowList, WindowAction::Focus).into();
         }
-        let (id, opened) = window::open(ui::windows::settings());
-        self.window_list = Some(ui::windows::WindowListView::new(id));
-        Task::batch([
-            opened.discard(),
-            self.set_window_title(ui::windows::TITLE.to_owned(), id),
-        ])
-    }
-
-    /// Whether `id` is the window list's window.
-    fn is_window_list_window(&self, id: window::Id) -> bool {
-        self.window_list.as_ref().is_some_and(|list| list.id == id)
-    }
-
-    /// Whether `id` is a window beside the main one: the log's or the
-    /// window list's.
-    fn is_side_window(&self, id: window::Id) -> bool {
-        self.is_log_window(id) || self.is_window_list_window(id)
+        self.window_list = Some(ui::windows::WindowListView::new());
+        Effect::Window(SideWindow::WindowList, WindowAction::Open).into()
     }
 
     /// Regenerate the xremap file and save the configuration model.
@@ -1682,7 +1664,7 @@ impl App {
                 self.setup_state,
                 self.zoom,
             );
-            if let Err(err) = snapshot.write_entry(settings) {
+            if let Err(err) = settings.save(&snapshot) {
                 eprintln!("keyloom: failed to save settings: {err}");
             }
         }
@@ -1932,13 +1914,13 @@ impl App {
     }
 
     /// The debounce task for a scheduled apply, if one is due.
-    fn pending_apply(&mut self) -> Task<Message> {
+    fn pending_apply(&mut self) -> Effects {
         if !self.apply_pending {
-            return Task::none();
+            return Effects::none();
         }
         self.apply_pending = false;
         let seq = self.apply_seq;
-        cosmic::task::future(async move {
+        Effects::run(async move {
             tokio::time::sleep(APPLY_DEBOUNCE).await;
             Message::Apply(seq)
         })
@@ -2162,9 +2144,9 @@ impl App {
     }
 
     /// Open the application picker and ask the desktop what it knows.
-    fn open_picker(&mut self, target: PickerTarget) -> Task<Message> {
+    fn open_picker(&mut self, target: PickerTarget) -> Effects {
         if self.view == View::Tester {
-            return Task::none();
+            return Effects::none();
         }
         let chosen = match &target {
             PickerTarget::Scope(id) => self
@@ -2185,7 +2167,7 @@ impl App {
         self.popover = None;
         self.rename_app = None;
         self.close_sheet();
-        cosmic::task::future(async { Message::AppsCatalog(apps::catalog().await) })
+        Effects::run(async { Message::AppsCatalog(apps::catalog().await) })
     }
 
     /// Choose an application in the picker, or unchoose it. An
@@ -3092,35 +3074,12 @@ impl App {
     }
 }
 
-impl cosmic::Application for App {
-    type Executor = cosmic::executor::Default;
-    type Flags = ();
-    type Message = Message;
-
-    const APP_ID: &'static str = config::APP_ID;
-
-    fn core(&self) -> &Core {
-        &self.core
-    }
-
-    fn core_mut(&mut self) -> &mut Core {
-        &mut self.core
-    }
-
-    fn init(mut core: Core, (): Self::Flags) -> (Self, Task<Message>) {
-        // Keyloom provides its own top-level navigation and has no COSMIC
-        // navigation rail. Mark the unused rail closed so the application
-        // template keeps equal border padding on both sides of the content.
-        core.nav_bar_set_toggled(false);
-
-        // Tests drive the update loop against the demo state; never
-        // read or write the real ~/.config from them.
-        let settings = if cfg!(test) {
-            None
-        } else {
-            KeyloomConfig::handle()
-        };
-        let mut stored = settings.as_ref().map(KeyloomConfig::load);
+impl App {
+    /// The application as it starts: the profiles saved in `settings`,
+    /// or the starter ones on a fresh install or without a store, and
+    /// what starting asks for.
+    pub fn new(settings: Option<Box<dyn Store>>) -> (Self, Effects) {
+        let mut stored = settings.as_ref().map(|store| store.load());
         let keyboard_layouts = stored
             .as_mut()
             .map(|stored| std::mem::take(&mut stored.keyboard_layouts))
@@ -3177,7 +3136,6 @@ impl cosmic::Application for App {
         let custom_profiles = usize::try_from(custom_profiles).unwrap_or(usize::MAX);
 
         let mut app = App {
-            core,
             view: View::Keyboard,
             popover: None,
             toast: None,
@@ -3252,10 +3210,10 @@ impl cosmic::Application for App {
             settings,
             zoom,
             window: WINDOW_SIZE,
+            chrome_inset: 0.0,
         };
 
         app.refresh_layout();
-        app.set_header_title(String::new());
         // Bring the generated file in line with the loaded state, but
         // never displace a hand-written config just for launching.
         app.saved = app.profile_state();
@@ -3270,29 +3228,20 @@ impl cosmic::Application for App {
 
         // The first launch walks through system setup; afterwards it
         // waits in the menu. Tests never open it on their own. The
-        // service's state comes from its watcher ([`Self::subscription`]).
-        let task = if app.settings.is_some() && opens_setup_on_launch(app.setup_state) {
+        // service's state comes from its watcher.
+        let effects = if app.settings.is_some() && opens_setup_on_launch(app.setup_state) {
             app.open_setup()
         } else {
-            Task::none()
+            Effects::none()
         };
-        (app, task)
+        (app, effects)
     }
 
-    fn header_start(&self) -> Vec<Element<'_, Message>> {
-        ui::header::start(self)
-    }
-
-    fn header_center(&self) -> Vec<Element<'_, Message>> {
-        ui::header::center(self)
-    }
-
-    fn header_end(&self) -> Vec<Element<'_, Message>> {
-        ui::header::end(self)
-    }
-
+    /// Take in a message: change the state, and say what else it asks
+    /// for. Nothing here touches the toolkit: whatever draws the
+    /// interface does what is asked ([`Shell`]).
     #[allow(clippy::too_many_lines)]
-    fn update(&mut self, message: Message) -> Task<Message> {
+    pub fn update(&mut self, message: Message) -> Effects {
         match message {
             Message::SetView(view) => {
                 self.sheet_opened = None;
@@ -3358,9 +3307,9 @@ impl cosmic::Application for App {
                 );
                 self.persist();
                 // The profile-switch confirmation dismisses itself.
-                return Task::batch([
+                return Effects::batch([
                     self.pending_apply(),
-                    cosmic::task::future(async move {
+                    Effects::run(async move {
                         tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
                         Message::ToastExpired(toast)
                     }),
@@ -3394,11 +3343,7 @@ impl cosmic::Application for App {
                     if self.rename.is_some() {
                         // Focus the rename input and select the current
                         // name so the user can edit it immediately.
-                        let id = ui::overlays::rename_input_id();
-                        return Task::batch([
-                            cosmic::widget::text_input::focus(id.clone()),
-                            cosmic::widget::text_input::select_all(id),
-                        ]);
+                        return Effect::Edit(NameField::Profile).into();
                     }
                 }
             }
@@ -3533,11 +3478,7 @@ impl cosmic::Application for App {
                         Some(scope.name.clone())
                     };
                     if self.rename_app.is_some() {
-                        let id = ui::keyboard_view::app_rename_input_id();
-                        return Task::batch([
-                            cosmic::widget::text_input::focus(id.clone()),
-                            cosmic::widget::text_input::select_all(id),
-                        ]);
+                        return Effect::Edit(NameField::App).into();
                     }
                 }
             }
@@ -3550,13 +3491,13 @@ impl cosmic::Application for App {
             Message::NormalKeyHere => self.set_normal_here(),
             Message::EditMapping(index) => {
                 if self.view != View::Keyboard {
-                    return Task::none();
+                    return Effects::none();
                 }
                 let Some((code, mapping)) = self.maps().get(index).cloned() else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 let Some(cap) = model::key(&code) else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 // Show the mapping's own scope, so the editor changes
                 // it rather than adding an override of it.
@@ -3607,11 +3548,7 @@ impl cosmic::Application for App {
                         Some(layer.name.clone())
                     };
                     if self.rename_layer.is_some() {
-                        let id = ui::keyboard_view::layer_rename_input_id();
-                        return Task::batch([
-                            cosmic::widget::text_input::focus(id.clone()),
-                            cosmic::widget::text_input::select_all(id),
-                        ]);
+                        return Effect::Edit(NameField::Layer).into();
                     }
                 }
             }
@@ -3676,13 +3613,13 @@ impl cosmic::Application for App {
             }
             Message::ToggleSwap => {
                 let Some(selected) = self.selected else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 let Some(tap) = self
                     .mapping(selected)
                     .and_then(|mapping| mapping.tap.clone())
                 else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 self.undo = Some(Undo::Maps(self.profile_maps.clone()));
                 let entry = self.scoped_entry(selected);
@@ -3778,10 +3715,10 @@ impl cosmic::Application for App {
                     rule: Some(rule),
                 }) = self.edit_rule
                 else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 if self.view == View::Tester {
-                    return Task::none();
+                    return Effects::none();
                 }
                 if let Some(rule) = self
                     .profile_groups
@@ -3799,7 +3736,7 @@ impl cosmic::Application for App {
                     rule: Some(rule),
                 }) = self.edit_rule
                 else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 self.popover = None;
                 // Only a modifier that is there changes; a no-op takes
@@ -3811,7 +3748,7 @@ impl cosmic::Application for App {
                     .and_then(|rule| rule.from.mods.get(index))
                     .and_then(|name| model::parse_modifier(name))
                 else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 let name = model::modifier_name(family, side);
                 self.mutate_groups(|groups| {
@@ -3835,7 +3772,7 @@ impl cosmic::Application for App {
             }
             Message::ToggleAnyMod => {
                 let Some(edit) = self.edit_rule else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 self.mutate_groups(|groups| {
                     if let Some(group) = groups.get_mut(edit.group) {
@@ -3864,7 +3801,7 @@ impl cosmic::Application for App {
             }
             Message::Undo => {
                 if self.view == View::Tester {
-                    return Task::none();
+                    return Effects::none();
                 }
                 match self.undo.take() {
                     Some(Undo::Maps(maps)) => {
@@ -3933,7 +3870,7 @@ impl cosmic::Application for App {
                 ApplyStep::Stale => {}
                 ApplyStep::Skip => self.apply_outstanding = false,
                 ApplyStep::Wait(delay) => {
-                    return cosmic::task::future(async move {
+                    return Effects::run(async move {
                         tokio::time::sleep(delay).await;
                         Message::Apply(seq)
                     });
@@ -3941,9 +3878,7 @@ impl cosmic::Application for App {
                 ApplyStep::Restart => {
                     self.applying = Some(seq);
                     self.last_apply = Some(Instant::now());
-                    return cosmic::task::future(async {
-                        Message::Applied(service::restart().await)
-                    });
+                    return Effects::run(async { Message::Applied(service::restart().await) });
                 }
             },
             Message::Applied(result) => {
@@ -4040,7 +3975,7 @@ impl cosmic::Application for App {
                 {
                     setup.saving = true;
                     setup.error = None;
-                    return cosmic::task::future(async move {
+                    return Effects::run(async move {
                         Message::SetupServiceSaved(setup::save_service(&facts).await)
                     });
                 }
@@ -4050,7 +3985,7 @@ impl cosmic::Application for App {
                 // assumed: a saved file turns the page into the one
                 // that shows how to turn it on.
                 let Some(setup) = &mut self.setup else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 setup.saving = false;
                 setup.error = result.err().map(|err| (setup::Step::Service, err));
@@ -4062,9 +3997,9 @@ impl cosmic::Application for App {
                     setup.copies += 1;
                     setup.copied = true;
                     let copy = setup.copies;
-                    return Task::batch([
-                        cosmic::iced::clipboard::write(text),
-                        cosmic::task::future(async move {
+                    return Effects::batch([
+                        Effects::copy(text),
+                        Effects::run(async move {
                             tokio::time::sleep(Duration::from_secs(2)).await;
                             Message::SetupCopyShown(copy)
                         }),
@@ -4082,7 +4017,7 @@ impl cosmic::Application for App {
                 // xdg-open hands the page to the default browser; the
                 // detached spawn keeps the browser out of Keyloom's
                 // process tree.
-                return cosmic::task::future(async move {
+                return Effects::run(async move {
                     let mut command = std::process::Command::new("xdg-open");
                     command.arg(url);
                     Message::UrlOpened {
@@ -4101,7 +4036,7 @@ impl cosmic::Application for App {
                 // The header chip follows the service on its own, even
                 // when setup was closed while the fix ran.
                 let Some(setup) = &mut self.setup else {
-                    return Task::none();
+                    return Effects::none();
                 };
                 setup.busy = None;
                 match result {
@@ -4154,9 +4089,9 @@ impl cosmic::Application for App {
                     removal.copies += 1;
                     removal.copied = true;
                     let copy = removal.copies;
-                    return Task::batch([
-                        cosmic::iced::clipboard::write(text),
-                        cosmic::task::future(async move {
+                    return Effects::batch([
+                        Effects::copy(text),
+                        Effects::run(async move {
                             tokio::time::sleep(Duration::from_secs(2)).await;
                             Message::RemovalCopyShown(copy)
                         }),
@@ -4178,7 +4113,7 @@ impl cosmic::Application for App {
                     let leave_group = removal.leave_group;
                     removal.busy = true;
                     removal.error = None;
-                    return cosmic::task::future(async move {
+                    return Effects::run(async move {
                         Message::RemovalDone(removal::run(&plan, leave_group).await)
                     });
                 }
@@ -4238,7 +4173,7 @@ impl cosmic::Application for App {
                     && log.receive(event)
                     && log.at_end
                 {
-                    return snap_to_end(ui::log::scroll_id());
+                    return Effect::ScrollLogToEnd.into();
                 }
             }
             Message::LogScrolled(at_end) => {
@@ -4249,15 +4184,15 @@ impl cosmic::Application for App {
             Message::LogJumpToEnd => {
                 if let Some(log) = &mut self.log {
                     log.at_end = true;
-                    return snap_to_end(ui::log::scroll_id());
+                    return Effect::ScrollLogToEnd.into();
                 }
             }
             Message::LogCopy => {
                 if let Some(log) = &mut self.log {
                     let copy = log.copy();
-                    return Task::batch([
-                        cosmic::iced::clipboard::write(log.text()),
-                        cosmic::task::future(async move {
+                    return Effects::batch([
+                        Effects::copy(log.text()),
+                        Effects::run(async move {
                             tokio::time::sleep(Duration::from_secs(2)).await;
                             Message::LogCopyShown(copy)
                         }),
@@ -4275,31 +4210,27 @@ impl cosmic::Application for App {
                 }
             }
             Message::LogDrag => {
-                if let Some(log) = &self.log {
-                    return self.core.drag(Some(log.id));
+                if self.log.is_some() {
+                    return Effect::Window(SideWindow::Log, WindowAction::Drag).into();
                 }
             }
             Message::LogMaximize => {
-                if let Some(log) = &self.log {
-                    return self.core.toggle_maximize(Some(log.id));
+                if self.log.is_some() {
+                    return Effect::Window(SideWindow::Log, WindowAction::ToggleMaximize).into();
                 }
             }
             Message::LogMinimize => {
-                if let Some(log) = &self.log {
-                    return self.core.minimize(Some(log.id));
+                if self.log.is_some() {
+                    return Effect::Window(SideWindow::Log, WindowAction::Minimize).into();
                 }
             }
             Message::LogClose => {
-                if let Some(log) = &self.log {
-                    return window::close(log.id);
+                if self.log.is_some() {
+                    return Effect::Window(SideWindow::Log, WindowAction::Close).into();
                 }
             }
             // Closing the window ends following its log.
-            Message::LogClosed(id) => {
-                if self.is_log_window(id) {
-                    self.log = None;
-                }
-            }
+            Message::LogClosed => self.log = None,
             Message::OpenWindowList => return self.open_window_list(),
             Message::WindowListUpdated(list) => {
                 if let Some(view) = &mut self.window_list {
@@ -4309,9 +4240,9 @@ impl cosmic::Application for App {
             Message::WindowListCopy => {
                 if let Some(view) = &mut self.window_list {
                     let copy = view.copy();
-                    return Task::batch([
-                        cosmic::iced::clipboard::write(view.text()),
-                        cosmic::task::future(async move {
+                    return Effects::batch([
+                        Effects::copy(view.text()),
+                        Effects::run(async move {
                             tokio::time::sleep(Duration::from_secs(2)).await;
                             Message::WindowListCopyShown(copy)
                         }),
@@ -4324,36 +4255,28 @@ impl cosmic::Application for App {
                 }
             }
             Message::WindowListDrag => {
-                if let Some(view) = &self.window_list {
-                    return self.core.drag(Some(view.id));
+                if self.window_list.is_some() {
+                    return Effect::Window(SideWindow::WindowList, WindowAction::Drag).into();
                 }
             }
             Message::WindowListMaximize => {
-                if let Some(view) = &self.window_list {
-                    return self.core.toggle_maximize(Some(view.id));
+                if self.window_list.is_some() {
+                    return Effect::Window(SideWindow::WindowList, WindowAction::ToggleMaximize)
+                        .into();
                 }
             }
             Message::WindowListMinimize => {
-                if let Some(view) = &self.window_list {
-                    return self.core.minimize(Some(view.id));
+                if self.window_list.is_some() {
+                    return Effect::Window(SideWindow::WindowList, WindowAction::Minimize).into();
                 }
             }
             Message::WindowListClose => {
-                if let Some(view) = &self.window_list {
-                    return window::close(view.id);
+                if self.window_list.is_some() {
+                    return Effect::Window(SideWindow::WindowList, WindowAction::Close).into();
                 }
             }
             // Closing the window stops asking xremap.
-            Message::WindowListClosed(id) => {
-                if self.is_window_list_window(id) {
-                    self.window_list = None;
-                }
-            }
-            Message::ZoomKey(id, step) => {
-                if !self.is_side_window(id) {
-                    return self.update(Message::Zoom(step));
-                }
-            }
+            Message::WindowListClosed => self.window_list = None,
             Message::Zoom(step) => {
                 // The shortcuts page has no deck; the menu stays open so
                 // a level can be reached in a few presses.
@@ -4361,13 +4284,7 @@ impl cosmic::Application for App {
                     self.set_zoom(self.zoom.stepped(step, self.fit_percent()));
                 }
             }
-            Message::WindowResized(id, size) => {
-                if self.core.main_window_id().is_none_or(|main| main == id)
-                    && !self.is_side_window(id)
-                {
-                    self.window = size;
-                }
-            }
+            Message::WindowResized(size) => self.window = size,
             Message::PopupPressed => {}
             Message::Monitor(event) => match event {
                 monitor::Event::Started(devices) => {
@@ -4406,7 +4323,7 @@ impl cosmic::Application for App {
                         format!("{name} connected"),
                         "Keys light up as you type; mappings can target it.",
                     );
-                    return cosmic::task::future(async move {
+                    return Effects::run(async move {
                         tokio::time::sleep(std::time::Duration::from_millis(3000)).await;
                         Message::ToastExpired(toast)
                     });
@@ -4435,110 +4352,9 @@ impl cosmic::Application for App {
         self.pending_apply()
     }
 
-    fn subscription(&self) -> Subscription<Message> {
-        let mut subscriptions = vec![
-            Subscription::run(monitor_stream),
-            Subscription::run(service_stream),
-            event::listen_with(runtime_events),
-        ];
-        // The log is read while its window is open; another attempt is
-        // another subscription, so journalctl starts afresh.
-        if let Some(log) = &self.log {
-            subscriptions.push(Subscription::run_with(log.attempt, log_stream));
-        }
-        // xremap is asked for the open windows while their list is open.
-        if self.window_list.is_some() {
-            subscriptions.push(Subscription::run(window_list_stream));
-        }
-        // Drive redraws only while the sheet is actively moving.
-        let sheet_progress = self.sheet_progress();
-        if self.sheet_visible() && (!self.sheet_open() || sheet_progress < 1.0) {
-            subscriptions.push(cosmic::iced::window::frames().map(|_| Message::SheetAnimate));
-        }
-        Subscription::batch(subscriptions)
-    }
-
-    /// Modal dialogs render natively above the window content.
-    fn dialog(&self) -> Option<Element<'_, Message>> {
-        if let Some(setup) = &self.setup {
-            return Some(ui::overlays::setup_dialog(setup));
-        }
-        if let Some(removal) = &self.removal {
-            return Some(ui::overlays::removal_dialog(removal));
-        }
-        if self.about_open {
-            return Some(ui::overlays::about_dialog());
-        }
-        // Above the dialogs a change can come from, which may still be
-        // open behind it.
-        if self.confirm_replace_edits {
-            return Some(ui::overlays::replace_edits_dialog());
-        }
-        if self.confirm_delete.is_some() {
-            return Some(ui::overlays::delete_profile_dialog(self));
-        }
-        if self.confirm_delete_layer.is_some() {
-            return Some(ui::overlays::delete_layer_dialog(self));
-        }
-        if self.confirm_delete_app.is_some() {
-            return Some(ui::overlays::delete_app_dialog(self));
-        }
-        if self.confirm_reset_mappings.is_some() {
-            return Some(ui::overlays::reset_mappings_dialog(self));
-        }
-        if self.confirm_remove_mapping.is_some() {
-            return Some(ui::overlays::remove_mapping_dialog(self));
-        }
-        if let Some(picker) = &self.picker {
-            return Some(ui::overlays::picker_dialog(self, picker));
-        }
-        if self.view == View::Keyboard && self.selected.is_some() && self.capture {
-            return Some(ui::overlays::capture_dialog(self));
-        }
-        if self.view == View::Keyboard && self.choosing_key {
-            return Some(ui::overlays::choose_key_dialog());
-        }
-        if self.view == View::Keyboard && self.remaps_open {
-            return Some(ui::overlays::remaps_dialog(self));
-        }
-        None
-    }
-
-    fn view(&self) -> Element<'_, Message> {
-        ui::view(self)
-    }
-
-    fn view_window(&self, id: window::Id) -> Element<'_, Message> {
-        match &self.log {
-            Some(log) if log.id == id => ui::log::window(self, log),
-            _ => match &self.window_list {
-                Some(view) if view.id == id => ui::windows::window(self, view),
-                // A window on its way out has nothing left to draw.
-                _ => cosmic::widget::Space::new().into(),
-            },
-        }
-    }
-
-    fn on_close_requested(&self, id: window::Id) -> Option<Message> {
-        if self.is_log_window(id) {
-            Some(Message::LogClosed(id))
-        } else {
-            self.is_window_list_window(id)
-                .then_some(Message::WindowListClosed(id))
-        }
-    }
-
-    fn on_escape(&mut self) -> Task<Message> {
-        // Only window keyboard events reach this callback, so typing Escape
-        // in another application cannot dismiss Keyloom's surfaces; nor
-        // can typing it in the log window or the window list.
-        if self
-            .core
-            .focused_window()
-            .is_some_and(|id| self.is_side_window(id))
-        {
-            return Task::none();
-        }
+    /// Escape: dismiss the topmost surface only, in the order the
+    /// dialogs stack.
+    pub fn escape(&mut self) -> Effects {
         // Match the dialog stacking order and dismiss only the top surface.
         if self.setup.is_some() {
             self.leave_setup();
@@ -4583,7 +4399,7 @@ impl cosmic::Application for App {
         } else {
             self.close_sheet();
         }
-        Task::none()
+        Effects::none()
     }
 }
 
@@ -4618,34 +4434,13 @@ fn window_list_stream() -> impl Stream<Item = Message> + Send {
     apps::watch_windows().map(Message::WindowListUpdated)
 }
 
-/// The runtime events the app follows on its own: a window's size,
-/// for what fitting the deck amounts to, and the zoom shortcuts, which
-/// apply only where no widget took the key press, so a focused text
-/// input keeps its keys.
-fn runtime_events(event: Event, status: event::Status, id: window::Id) -> Option<Message> {
-    match event {
-        Event::Window(window::Event::Resized(size) | window::Event::Opened { size, .. }) => {
-            Some(Message::WindowResized(id, size))
-        }
-        Event::Keyboard(iced_keyboard::Event::KeyPressed {
-            key,
-            modified_key,
-            modifiers,
-            ..
-        }) if status == event::Status::Ignored && modifiers.control() => {
-            zoom::shortcut(&key, &modified_key).map(|step| Message::ZoomKey(id, step))
-        }
-        _ => None,
-    }
-}
-
 /// One pass of the first-run setup checks.
-fn setup_probe_task() -> Task<Message> {
-    cosmic::task::future(async { Message::SetupProbed(setup::probe().await) })
+fn setup_probe_task() -> Effects {
+    Effects::run(async { Message::SetupProbed(setup::probe().await) })
 }
 
-fn removal_probe_task() -> Task<Message> {
-    cosmic::task::future(async { Message::RemovalProbed(removal::probe().await) })
+fn removal_probe_task() -> Effects {
+    Effects::run(async { Message::RemovalProbed(removal::probe().await) })
 }
 
 /// Whether setup opens by itself at launch: only until the user has
@@ -4664,17 +4459,10 @@ mod staging;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cosmic::Application;
+    use crate::config;
 
     fn app() -> App {
-        App::init(Core::default(), ()).0
-    }
-
-    #[test]
-    fn initialization_disables_the_unused_navigation_rail() {
-        let app = app();
-
-        assert!(!app.core.nav_bar_active());
+        staging::app()
     }
 
     #[test]
@@ -4724,13 +4512,13 @@ mod tests {
             if physical_first {
                 app.phys_press(&device, evdev::KeyCode::KEY_ESC.0);
             }
-            let _ = app.on_escape();
+            let _ = app.escape();
             if !physical_first {
                 app.phys_press(&device, evdev::KeyCode::KEY_ESC.0);
             }
             assert!(!app.about_open);
             assert_eq!(app.selected, Some("CapsLock"));
-            let _ = app.on_escape();
+            let _ = app.escape();
             assert!(app.sheet_closing.is_some());
             app.sheet_closing
                 .as_mut()
@@ -4749,10 +4537,10 @@ mod tests {
         app.selected = Some("CapsLock");
         app.capture = true;
         app.confirm_delete = Some("laptop".to_owned());
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(app.confirm_delete.is_none());
         assert!(app.capture);
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(!app.capture);
         assert_eq!(app.selected, Some("CapsLock"));
     }
@@ -4839,7 +4627,7 @@ mod tests {
                 evdev::KeyCode::KEY_A.0,
             );
             if escape {
-                let _ = app.on_escape();
+                let _ = app.escape();
             } else {
                 // Cancel and the dialog backdrop send the same message.
                 let _ = app.update(Message::ResetMappingsCancel);
@@ -4949,7 +4737,7 @@ mod tests {
         assert_eq!(app.apply_seq, apply_seq);
 
         // Escape leaves the file alone and takes the change back.
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(!app.confirm_replace_edits);
         assert_eq!(app.apply_seq, apply_seq);
         assert!(app.mapping("KeyA").is_none());
@@ -5342,7 +5130,7 @@ mod tests {
             assert_eq!(app.apply_seq, apply_seq, "request does not apply changes");
 
             if escape {
-                let _ = app.on_escape();
+                let _ = app.escape();
             } else {
                 // Cancel and the confirmation's backdrop share this message.
                 let _ = app.update(Message::RemoveMappingCancel);
@@ -5992,12 +5780,7 @@ mod tests {
     #[test]
     fn saved_layouts_restore_on_new_event_nodes_without_changing_profile_storage() {
         let dir = std::env::temp_dir().join(format!("keyloom-layouts-test-{}", std::process::id()));
-        let handle = cosmic_config::Config::with_custom_path(
-            config::APP_ID,
-            KeyloomConfig::VERSION,
-            dir.clone(),
-        )
-        .unwrap();
+        let store: Box<dyn Store> = Box::new(config::CosmicStore::at(dir.clone()));
         let mut original = app();
         let snapshot = KeyloomConfig::snapshot(
             &original.profile_state(),
@@ -6005,8 +5788,8 @@ mod tests {
             original.setup_state,
             original.zoom,
         );
-        snapshot.write_entry(&handle).unwrap();
-        original.settings = Some(handle);
+        store.save(&snapshot).unwrap();
+        original.settings = Some(store);
         let _ = original.update(started(keyboard::FORM_TKL, true));
         let _ = original.update(Message::SetForm(keyboard::FORM_SEVENTY_FIVE));
         let _ = original.update(Message::SelectDevice(keyboard_at(
@@ -6020,7 +5803,7 @@ mod tests {
         let _ = original.update(Message::Zoom(zoom::Step::In));
         assert_eq!(original.apply_seq, 0);
 
-        let stored = KeyloomConfig::load(original.settings.as_ref().unwrap());
+        let stored = original.settings.as_ref().unwrap().load();
         assert_eq!(stored.profiles, snapshot.profiles);
         assert_eq!(stored.active_profile, snapshot.active_profile);
         assert_eq!(stored.deck_zoom, DeckZoom::Percent(110));
@@ -6051,7 +5834,7 @@ mod tests {
         restored.settings = original.settings.take();
         let _ = restored.update(Message::SetForm(keyboard::FORM_TKL));
         let _ = restored.update(Message::SetVariant(false));
-        let stored = KeyloomConfig::load(restored.settings.as_ref().unwrap());
+        let stored = restored.settings.as_ref().unwrap().load();
         assert_eq!(
             stored.keyboard_layouts.devices.get(&restored.devices[0].id),
             Some(&LayoutOverride {
@@ -6669,7 +6452,7 @@ mod tests {
             enabled: true,
         };
         let _ = app.update(Message::SetupProbed(waiting));
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(app.setup.is_none(), "Escape closes setup");
         assert_eq!(app.setup_state, SetupState::Complete);
 
@@ -7458,7 +7241,8 @@ mod tests {
         assert_eq!(app.switching, None);
 
         // Nothing else starts remapping again: not leaving the tester,
-        // not moving between views, not closing the window.
+        // not moving between views. (Closing the window asks nothing
+        // either: see `shell::tests`.)
         for view in [View::Keyboard, View::Shortcuts, View::Tester] {
             let _ = app.update(Message::SetView(view));
             assert_eq!(
@@ -7468,7 +7252,6 @@ mod tests {
             );
             assert_eq!(app.switching, None);
         }
-        assert!(app.on_app_exit().is_none(), "nothing delays the close");
         assert_eq!(app.service, Some(service::Status::Inactive));
 
         // Pressing the chip is the only way back.
@@ -7650,7 +7433,7 @@ mod tests {
     fn cancelling_the_key_choice_drops_only_a_new_layer() {
         let mut app = app();
         let _ = app.update(Message::AddLayer);
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(app.layers().is_empty(), "a layer without a key is dropped");
         assert_eq!(app.layer, None);
         assert!(!app.choosing_layer_key);
@@ -7764,7 +7547,7 @@ mod tests {
         let _ = app.update(Message::DeleteLayer);
         assert_eq!(app.confirm_delete_layer.as_deref(), Some("navigation"));
         assert_eq!(app.layers().len(), 1, "asking changes nothing");
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert_eq!(app.confirm_delete_layer, None);
         assert_eq!(app.layers().len(), 1);
 
@@ -7796,7 +7579,7 @@ mod tests {
         // Escape cancels an edit in progress.
         let _ = app.update(Message::RenameLayerToggle);
         let _ = app.update(Message::RenameLayerInput("Other".to_owned()));
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert_eq!(app.rename_layer, None);
         assert_eq!(layer(&app, "navigation").name, "Vim keys");
     }
@@ -7943,7 +7726,7 @@ mod tests {
         let _ = app.update(Message::AddAppScope);
         let _ = app.update(Message::PickerConfirm);
         assert!(app.picker.is_some());
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(app.picker.is_none());
 
         let id = add_terminal(&mut app);
@@ -8079,7 +7862,7 @@ mod tests {
 
         let _ = app.update(Message::DeleteAppScope);
         assert_eq!(app.confirm_delete_app.as_deref(), Some("app-1"));
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(app.confirm_delete_app.is_none());
         assert_eq!(app.app_scopes().len(), 1);
 
@@ -8473,7 +8256,7 @@ mod tests {
         // Modifiers are skipped while listening; Escape cancels.
         app.phys_press(&device, evdev::KeyCode::KEY_LEFTSHIFT.0);
         assert!(app.choosing_key);
-        let _ = app.on_escape();
+        let _ = app.escape();
         assert!(!app.choosing_key);
         assert_eq!(app.selected, None);
 
@@ -8600,10 +8383,7 @@ mod tests {
 
         // In the smallest window the deck shrinks to fit; a step starts
         // from there.
-        let _ = app.update(Message::WindowResized(
-            window::Id::unique(),
-            MIN_WINDOW_SIZE,
-        ));
+        let _ = app.update(Message::WindowResized(MIN_WINDOW_SIZE));
         let fit = app.fit_percent();
         assert!(
             (55.0..70.0).contains(&fit),
@@ -8640,93 +8420,41 @@ mod tests {
         );
     }
 
-    /// Ctrl with =, +, −, and 0 zoom the deck when no widget took the
-    /// key press, and a window's new size is followed.
+    /// Handling a message says what it asks of the toolkit without
+    /// doing it: a window to open or bring forward, a field to edit,
+    /// text to copy.
     #[test]
-    fn runtime_events_carry_the_zoom_shortcuts_and_the_window_size() {
-        use cosmic::iced::keyboard::key::{NativeCode, Physical};
-        use cosmic::iced::keyboard::{Key, Location, Modifiers};
-
-        let press = |text: &str, ctrl: bool| {
-            Event::Keyboard(iced_keyboard::Event::KeyPressed {
-                key: Key::Character(text.into()),
-                modified_key: Key::Character(text.into()),
-                physical_key: Physical::Unidentified(NativeCode::Unidentified),
-                location: Location::Standard,
-                modifiers: if ctrl {
-                    Modifiers::CTRL
-                } else {
-                    Modifiers::empty()
-                },
-                text: None,
-                repeat: false,
-            })
-        };
-        let id = window::Id::unique();
-        let ignored = event::Status::Ignored;
-        assert!(matches!(
-            runtime_events(press("=", true), ignored, id),
-            Some(Message::ZoomKey(from, zoom::Step::In)) if from == id
-        ));
-        assert!(matches!(
-            runtime_events(press("+", true), ignored, id),
-            Some(Message::ZoomKey(from, zoom::Step::In)) if from == id
-        ));
-        assert!(matches!(
-            runtime_events(press("-", true), ignored, id),
-            Some(Message::ZoomKey(from, zoom::Step::Out)) if from == id
-        ));
-        assert!(matches!(
-            runtime_events(press("0", true), ignored, id),
-            Some(Message::ZoomKey(from, zoom::Step::Reset)) if from == id
-        ));
-        assert!(
-            runtime_events(press("=", false), ignored, id).is_none(),
-            "without Ctrl, = is typing"
-        );
-        assert!(
-            runtime_events(press("=", true), event::Status::Captured, id).is_none(),
-            "a focused text input keeps its keys"
-        );
-        let resized = Event::Window(window::Event::Resized(Size::new(800.0, 500.0)));
-        assert!(matches!(
-            runtime_events(resized, ignored, id),
-            Some(Message::WindowResized(_, size)) if size == Size::new(800.0, 500.0)
-        ));
-    }
-
-    #[test]
-    fn the_log_window_keeps_the_deck_zoom_and_size_to_the_main_window() {
+    fn handling_a_message_returns_what_it_asks_for() {
         let mut app = app();
-        let _ = app.update(Message::OpenLog);
-        let log = app.log.as_ref().expect("the log window is open").id;
-        let window = app.window;
+        let asked = |effects: Effects| effects.into_iter().collect::<Vec<_>>();
 
-        let _ = app.update(Message::ZoomKey(log, zoom::Step::In));
-        assert_eq!(app.zoom, DeckZoom::Fit, "a shortcut in the log window");
-        let _ = app.update(Message::WindowResized(log, Size::new(500.0, 400.0)));
-        assert_eq!(app.window, window, "the log window's size");
-
-        let _ = app.update(Message::ZoomKey(window::Id::unique(), zoom::Step::In));
-        assert_ne!(app.zoom, DeckZoom::Fit, "a shortcut in the main window");
-    }
-
-    #[test]
-    fn closing_the_log_window_closes_the_log() {
-        let mut app = app();
-        assert!(app.on_close_requested(window::Id::unique()).is_none());
-
-        let _ = app.update(Message::OpenLog);
-        let log = app.log.as_ref().expect("the log window is open").id;
-        let other = window::Id::unique();
-
-        assert!(app.on_close_requested(other).is_none());
+        let opened = asked(app.update(Message::OpenLog));
         assert!(matches!(
-            app.on_close_requested(log),
-            Some(Message::LogClosed(id)) if id == log
+            opened.as_slice(),
+            [Effect::Window(SideWindow::Log, WindowAction::Open)]
         ));
-        // A window on its way out still draws, if with nothing.
-        let _ = app.view_window(other);
+        assert!(app.log.is_some(), "the log is followed from the first ask");
+        let again = asked(app.update(Message::OpenLog));
+        assert!(matches!(
+            again.as_slice(),
+            [Effect::Window(SideWindow::Log, WindowAction::Focus)]
+        ));
+
+        let copied = asked(app.update(Message::LogCopy));
+        assert!(
+            matches!(copied.as_slice(), [Effect::Copy(_), Effect::Run(_)]),
+            "the text, then the acknowledgment's timer: {copied:?}"
+        );
+
+        let _ = app.update(Message::TogglePopover(Popover::Profiles));
+        let renaming = asked(app.update(Message::RenameToggle));
+        assert!(matches!(
+            renaming.as_slice(),
+            [Effect::Edit(NameField::Profile)]
+        ));
+
+        let nothing = asked(app.update(Message::CloseAbout));
+        assert!(nothing.is_empty(), "{nothing:?}");
     }
 
     #[test]

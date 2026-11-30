@@ -4,13 +4,12 @@
 
 use std::collections::VecDeque;
 
-use cosmic::Application;
 use cosmic::iced::widget::scrollable::Viewport;
 use cosmic::iced::{Alignment, Border, Color, Font, Length, Size, window};
 use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
-use crate::app::{App, Message};
+use crate::app::Message;
 use crate::journal::{self, End, Entry, Event, Severity, Source};
 use crate::ui::keyboard_view::rule;
 use crate::ui::theme::{ghost_button, muted, oklch, success, white};
@@ -57,7 +56,6 @@ pub enum Reading {
 /// The log window while it is open.
 #[derive(Clone, Debug)]
 pub struct LogWindow {
-    pub id: window::Id,
     /// What has been read, oldest first.
     entries: VecDeque<Entry>,
     pub reading: Reading,
@@ -77,9 +75,8 @@ pub struct LogWindow {
 }
 
 impl LogWindow {
-    pub fn new(id: window::Id) -> Self {
+    pub fn new() -> Self {
         Self {
-            id,
             entries: VecDeque::new(),
             reading: Reading::Starting,
             notices: Vec::new(),
@@ -176,8 +173,7 @@ fn warning_text() -> Color {
 }
 
 /// The whole window: its header, then the log.
-pub fn window<'a>(app: &'a App, log: &'a LogWindow) -> Element<'a, Message> {
-    let focused = app.core().focused_window() == Some(log.id);
+pub fn window(log: &LogWindow, focused: bool) -> Element<'_, Message> {
     let mut header = widget::header_bar()
         .title(TITLE)
         .focused(focused)
@@ -500,7 +496,7 @@ mod tests {
     }
 
     fn open() -> LogWindow {
-        LogWindow::new(window::Id::unique())
+        LogWindow::new()
     }
 
     #[test]

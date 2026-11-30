@@ -7,7 +7,9 @@
 
 use std::collections::HashMap;
 
-use cosmic::cosmic_config::{self, CosmicConfigEntry, cosmic_config_derive::CosmicConfigEntry};
+use cosmic::cosmic_config::{
+    self, ConfigSet, CosmicConfigEntry, cosmic_config_derive::CosmicConfigEntry,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::monitor::KeyboardId;
@@ -88,6 +90,72 @@ pub enum SetupState {
     Deferred,
     /// Every step was in order (or only waiting for a new login).
     Complete,
+}
+
+/// What went wrong saving something.
+pub type StoreError = Box<dyn std::error::Error>;
+
+/// Where Keyloom keeps what it remembers between sessions.
+///
+/// The application reads it once, as it starts, and afterwards only
+/// writes: everything after a change to the profiles, or one display
+/// choice on its own, which rewrites nothing else. It names no
+/// storage: [`CosmicStore`] is the one there is.
+pub trait Store {
+    /// Everything stored, with defaults for whatever is missing (a
+    /// fresh install has nothing stored at all).
+    fn load(&self) -> KeyloomConfig;
+
+    /// Save everything.
+    fn save(&self, config: &KeyloomConfig) -> Result<(), StoreError>;
+
+    fn save_setup(&self, setup: SetupState) -> Result<(), StoreError>;
+
+    fn save_keyboard_layouts(&self, layouts: &KeyboardLayouts) -> Result<(), StoreError>;
+
+    fn save_deck_zoom(&self, zoom: DeckZoom) -> Result<(), StoreError>;
+}
+
+/// The store kept with cosmic-config.
+pub struct CosmicStore(cosmic_config::Config);
+
+impl CosmicStore {
+    /// The store for this app, or `None` (having said why) when it
+    /// cannot be opened.
+    pub fn open() -> Option<Self> {
+        KeyloomConfig::handle().map(Self)
+    }
+
+    /// A store of a test's own, kept under `dir`.
+    #[cfg(test)]
+    pub fn at(dir: std::path::PathBuf) -> Self {
+        Self(
+            cosmic_config::Config::with_custom_path(APP_ID, KeyloomConfig::VERSION, dir)
+                .expect("a store under a temporary directory"),
+        )
+    }
+}
+
+impl Store for CosmicStore {
+    fn load(&self) -> KeyloomConfig {
+        KeyloomConfig::load(&self.0)
+    }
+
+    fn save(&self, config: &KeyloomConfig) -> Result<(), StoreError> {
+        Ok(config.write_entry(&self.0)?)
+    }
+
+    fn save_setup(&self, setup: SetupState) -> Result<(), StoreError> {
+        Ok(self.0.set("setup", setup)?)
+    }
+
+    fn save_keyboard_layouts(&self, layouts: &KeyboardLayouts) -> Result<(), StoreError> {
+        Ok(self.0.set("keyboard_layouts", layouts)?)
+    }
+
+    fn save_deck_zoom(&self, zoom: DeckZoom) -> Result<(), StoreError> {
+        Ok(self.0.set("deck_zoom", zoom)?)
+    }
 }
 
 /// Everything Keyloom persists between sessions.

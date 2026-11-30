@@ -25,7 +25,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use cosmic::Application;
+use cosmic::Element;
 use cosmic::iced::core::renderer::{Headless, Style};
 use cosmic::iced::core::theme::Base;
 use cosmic::iced::core::{Event, Pixels, Size, clipboard, mouse, time::Instant, window};
