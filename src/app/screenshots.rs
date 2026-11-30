@@ -36,6 +36,7 @@ use super::e2e::{self, Recorder, Row};
 use super::staging::{self, app_on, app_on_step, facts, ready, systems, window};
 use super::*;
 use crate::setup::{ActionError, GroupCheck, Step, UnitCheck};
+use crate::ui;
 
 /// A window size to render at: in logical pixels, and in the pixels of
 /// the image, which is twice the logical size (like a HiDPI display)
@@ -628,11 +629,11 @@ fn zoom() {
         staging::MIN_WINDOW,
         window,
     );
-    let _ = app.update(Message::Zoom(crate::ui::zoom::Step::In));
+    let _ = app.update(Message::Zoom(crate::zoom::Step::In));
     shots.capture(&app, "zoom/Z2-110");
     app.zoom = crate::config::DeckZoom::Percent(200);
     shots.capture(&app, "zoom/Z3-200-scrolls");
-    let _ = app.update(Message::Zoom(crate::ui::zoom::Step::Reset));
+    let _ = app.update(Message::Zoom(crate::zoom::Step::Reset));
     let _ = app.update(Message::TogglePopover(Popover::Menu));
     shots.capture(&app, "zoom/Z4-menu");
 }

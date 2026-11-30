@@ -17,9 +17,7 @@ use crate::ui::{eyebrow, mono, panel, txt, txt_semibold};
 /// keyboard until it is pressed again. Nothing is shown once remapping
 /// is off: no keyboard is held, and the chip already says so.
 pub fn notice(app: &App) -> Option<Element<'_, Message>> {
-    let held = app.grabbed_selection()?;
-    let title = format!("{} is being remapped", held.name);
-    let detail = "pause remapping in the header to see its real key presses";
+    let (title, detail) = app.tester_readout().notice?;
 
     Some(
         container(
@@ -56,10 +54,9 @@ pub fn panels(app: &App) -> Element<'_, Message> {
 
 /// Big key cap plus the name/code of the last observed key.
 fn key_panel(app: &App) -> crate::ui::Panel<'_> {
-    let last = app.last.as_ref();
-
-    let cap_label = last.map_or("—".to_owned(), |last| app.cap_label(last.code));
-    let has_last = last.is_some();
+    let readout = app.tester_readout();
+    let cap_label = readout.cap;
+    let has_last = readout.heard;
     let cap = container(
         txt_semibold(
             cap_label,
@@ -104,24 +101,7 @@ fn key_panel(app: &App) -> crate::ui::Panel<'_> {
         ..container::Style::default()
     }));
 
-    let title = last.map_or_else(
-        || "Press any key".to_owned(),
-        |last| app.key_name(last.code),
-    );
-    let code = last.map_or_else(
-        || {
-            if app.grabbed_selection().is_some() {
-                "This keyboard is being remapped".to_owned()
-            } else {
-                format!("Listening to {}", app.device_label(&app.device))
-            }
-        },
-        |last| last.code.to_owned(),
-    );
-    let device = last.map_or_else(
-        || "The tester works before you make a single mapping.".to_owned(),
-        |last| last.device.clone(),
-    );
+    let (title, code, device) = (readout.title, readout.code, readout.device);
 
     panel(
         widget::row::with_capacity(2)
@@ -141,14 +121,7 @@ fn key_panel(app: &App) -> crate::ui::Panel<'_> {
 
 /// Live view of which modifiers are held.
 fn modifier_panel(app: &App) -> crate::ui::Panel<'_> {
-    let [ctrl, shift, alt, sup] = app.held_mods();
-    let [ctrl_name, shift_name, alt_name, super_name] = app.modifier_names();
-    let chips = [
-        (shift_name, shift),
-        (ctrl_name, ctrl),
-        (alt_name, alt),
-        (super_name, sup),
-    ];
+    let chips = app.tester_readout().modifiers;
 
     let chips: Vec<Element<'_, Message>> = chips
         .into_iter()
@@ -191,24 +164,8 @@ fn modifier_panel(app: &App) -> crate::ui::Panel<'_> {
 
 /// What the last key becomes under the active profile.
 fn output_panel(app: &App) -> crate::ui::Panel<'_> {
-    let last = app.last.as_ref();
-    let mapping = last.and_then(|last| app.mapping(last.code));
-    let mapped = mapping.and_then(|mapping| mapping.tap.clone());
-
-    let output = last.map_or_else(
-        || "—".to_owned(),
-        |last| mapped.clone().unwrap_or_else(|| app.key_name(last.code)),
-    );
-    let note = last.map_or_else(
-        || "output appears here".to_owned(),
-        |_| {
-            if mapped.is_some() {
-                format!("remapped in {}", app.profile_name())
-            } else {
-                "no mapping — passes through".to_owned()
-            }
-        },
-    );
+    let readout = app.tester_readout();
+    let (output, note, remapped) = (readout.output, readout.output_note, readout.remapped);
 
     panel(
         widget::column::with_capacity(3)
@@ -217,7 +174,7 @@ fn output_panel(app: &App) -> crate::ui::Panel<'_> {
             .push(txt_semibold(
                 output,
                 19.0,
-                if mapped.is_some() {
+                if remapped {
                     accent()
                 } else {
                     oklch(0.9, 0.01, 152.0)

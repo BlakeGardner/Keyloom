@@ -12,9 +12,9 @@
 //! simply never reports another key, so the grabbed set is tracked
 //! separately (see [`Event::Grabbed`]).
 
-use cosmic::iced::futures::channel::mpsc;
-use cosmic::iced::futures::{Stream, StreamExt, stream};
 use evdev::{Device, EventSummary, InputId, KeyCode};
+use futures::channel::mpsc;
+use futures::{Stream, StreamExt, stream};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -106,7 +106,7 @@ impl KeyboardId {
     }
 
     /// The device scope id that remaps and layer jobs limited to this
-    /// keyboard store ([`crate::ui::model::Mapping::device`]): bus,
+    /// keyboard store ([`crate::model::Mapping::device`]): bus,
     /// vendor, and product as four hex digits each, then what tells the
     /// unit apart, such as `0005:004c:029a:uniq=a4:83:e7:0b:52:10`. It
     /// is saved with the profiles, so its form must not change.

@@ -12,6 +12,9 @@ pub mod keyboard;
 #[allow(dead_code)]
 #[path = "../../../src/known.rs"]
 pub mod known;
+#[allow(dead_code)]
+#[path = "../../../src/model.rs"]
+pub mod model;
 /// What the borrowed modules' own unit tests lean on.
 #[cfg(test)]
 #[path = "../../../src/testing.rs"]

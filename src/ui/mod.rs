@@ -4,7 +4,6 @@ pub mod editor;
 pub mod header;
 pub mod keyboard_view;
 pub mod log;
-pub mod model;
 pub mod overlays;
 pub mod shortcuts;
 pub mod tester;
@@ -22,6 +21,7 @@ use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
 use crate::app::{App, Message, View};
+use crate::model;
 use theme::{accent, oklch, shadow, surface, tint, vgradient, white};
 
 /// Text widget carrying cosmic's theme and renderer generics.
@@ -207,15 +207,6 @@ pub fn cap_colors(cap: Cap) -> (Background, Color, Color) {
             tint(0.4, 0.04),
             accent().scale_alpha(0.6),
         ),
-    }
-}
-
-/// The printed legend of a deck key, falling back to its name for keys
-/// whose cap is blank (Space) and for unknown codes.
-pub fn legend(code: &str) -> String {
-    match model::key(code).map(|cap| cap.label) {
-        Some(label) if !label.is_empty() => label.to_owned(),
-        _ => model::key_name(code),
     }
 }
 

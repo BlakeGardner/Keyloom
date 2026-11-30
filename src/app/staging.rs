@@ -14,10 +14,12 @@ use cosmic::app::Core;
 use cosmic::iced::core::Size;
 use cosmic::{Application, Element, widget};
 
+use super::shell::Shell;
 use super::*;
 use crate::install;
 use crate::session::{Desktop, Session};
 use crate::setup::{Facts, GroupCheck, Step, UinputCheck, UnitCheck, XremapCheck};
+use crate::ui;
 
 /// The window's default size, in logical pixels, so pages get exactly
 /// the room they have at runtime, clipping included.

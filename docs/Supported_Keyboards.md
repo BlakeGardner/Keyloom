@@ -125,7 +125,7 @@ that key.
    product id (the kernel's `drivers/hid/hid-ids.h` lists Apple's), the
    marketing name with the model number, the deck (an index into
    `keyboard::FORM_FACTORS`), and the details its deck needs. A new shape
-   needs a deck builder in `src/ui/model.rs` and a form factor in
+   needs a deck builder in `src/model.rs` and a form factor in
    `src/keyboard.rs`; a new family needs a variant of `known::Details`.
 2. Add the same row to the table above, saying how it was verified.
 3. Update the "Recognised keyboards" section of `Form_Factor_Detection.md`

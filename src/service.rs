@@ -20,8 +20,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use cosmic::iced::futures::channel::mpsc;
-use cosmic::iced::futures::{FutureExt, SinkExt, Stream, StreamExt};
+use futures::channel::mpsc;
+use futures::{FutureExt, SinkExt, Stream, StreamExt};
 use tokio::sync::OnceCell;
 use zbus::message::Sequence;
 
@@ -267,7 +267,7 @@ pub async fn inspect() -> Unit {
 /// systemd announces, whoever made it, for as long as the session bus
 /// is there. States are only reported once each.
 pub fn watch() -> impl Stream<Item = Snapshot> + Send {
-    cosmic::iced::stream::channel(1, follow)
+    crate::stream::channel(1, follow)
 }
 
 async fn follow(mut output: mpsc::Sender<Snapshot>) {

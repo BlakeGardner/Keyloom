@@ -86,9 +86,42 @@ repository root in order:
 ```sh
 cargo fmt --all
 cargo fmt --all -- --check
-cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo clippy --all-targets --locked -- -D warnings
+cargo check --no-default-features --locked
 cargo test --verbose --locked
 ```
+
+Keyloom's interface is a feature of the build, and it is moving from
+libcosmic (`cosmic`, the default, which is what ships) to GTK 4 and
+libadwaita (`gtk`, in `src/adwaita/`, built screen by screen, following
+the GNOME Human Interface Guidelines).
+
+The `--no-default-features` check builds Keyloom with neither. The
+application's state and logic must not name a toolkit: only
+`src/app/shell.rs`, `src/ui/`, `src/cosmic_store.rs`, and
+`src/icons.rs` may use libcosmic, and only `src/adwaita/` may use GTK.
+If the check fails, move the toolkit use behind its feature (an
+`Effect` for the shell to perform, or a `Host` function), not the
+other way round.
+
+When a change touches `src/adwaita/`, or anything it draws from, also
+run the GTK interface's checks. They need the GTK and libadwaita
+headers and a compositor that draws to no screen, which
+`scripts/gtk/in-container.sh` provides in a podman container, so
+nothing has to be installed on the machine:
+
+```sh
+scripts/gtk/in-container.sh cargo clippy --no-default-features --features gtk --all-targets --locked -- -D warnings
+scripts/gtk/in-container.sh scripts/gtk/test.sh
+GTK_BASE=docker.io/library/ubuntu:24.04 scripts/gtk/in-container.sh scripts/gtk/test.sh
+```
+
+The last runs them on the oldest GTK Keyloom is packaged for (4.14,
+with libadwaita 1.5); CI runs that one. The tests write pictures of the
+window to `target/gtk/<distribution>/gtk-shots/` for a person to look
+at: a stylesheet a GTK does not understand fails no test. Never run
+the GTK tests outside `scripts/gtk/test.sh`: they refuse to, so that
+they cannot open a window on the developer's desktop.
 
 Fix failures before committing. Do not bypass checks, weaken tests, or
 suppress warnings merely to obtain a passing result. If validation is

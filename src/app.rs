@@ -16,7 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use cosmic::iced::futures::{Stream, StreamExt};
+use futures::future::BoxFuture;
+use futures::{Stream, StreamExt};
 
 use crate::apps;
 use crate::config::{
@@ -25,23 +26,26 @@ use crate::config::{
 use crate::journal;
 use crate::keyboard;
 use crate::known;
+use crate::model::{
+    self, AppRef, AppScope, Chord, Group, Keyboards, Layer, LayerKey, Mapping, Maps, ModifierSide,
+    Profile, Rule, SavedKeyboard, key_by_evdev, key_name,
+};
 use crate::monitor;
 use crate::removal;
 use crate::service;
 use crate::setup;
-use crate::ui;
-use crate::ui::model::{
-    self, AppRef, AppScope, Chord, Group, Keyboards, Layer, LayerKey, Mapping, Maps, ModifierSide,
-    Profile, Rule, SavedKeyboard, key_by_evdev, key_name,
-};
-use crate::ui::zoom;
 use crate::xremap::{self, Replace, WriteOutcome};
+use crate::zoom;
 
 pub mod effect;
+pub mod log;
+#[cfg(feature = "cosmic")]
 mod shell;
+pub mod window_list;
 
 pub use effect::{Effect, Effects, NameField, SideWindow, WindowAction};
-pub use shell::Shell;
+#[cfg(feature = "cosmic")]
+pub use shell::run;
 
 /// The window's size at launch, in logical pixels: room for the 100%
 /// deck at its natural size, like a purpose-built tool.
@@ -49,6 +53,72 @@ pub const WINDOW_SIZE: WindowSize = WindowSize::new(1210.0, 620.0);
 
 /// The smallest the window can be made.
 pub const MIN_WINDOW_SIZE: WindowSize = WindowSize::new(760.0, 480.0);
+
+/// What the remapping status amounts to, for the color it is shown
+/// in: the colors carry meaning, so they are never the accent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    /// Remapping is carrying keys.
+    Running,
+    /// It is not right now: paused, on its way up or down, or waiting
+    /// on a change heading for the service.
+    Holding,
+    /// xremap exited on its own, however soon it is started again.
+    Failed,
+    /// Nothing to act on: not known yet, no unit, or no systemd to ask.
+    Idle,
+}
+
+/// What the tester has to say: the last key heard, the modifiers held,
+/// and what the key becomes under the profile in use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TesterReadout {
+    /// Why the selected keyboard is silent, when a remapper holds it:
+    /// a title, and what to do about it.
+    pub notice: Option<(String, &'static str)>,
+    /// Whether a key has been heard.
+    pub heard: bool,
+    /// The last key as its cap prints it, or a dash.
+    pub cap: String,
+    /// The key's name, its code, and the keyboard it came from; before
+    /// any key, what the tester is waiting for.
+    pub title: String,
+    pub code: String,
+    pub device: String,
+    /// Shift, Ctrl, Alt, and Super as this keyboard names them, and
+    /// whether each is held.
+    pub modifiers: [(&'static str, bool); 4],
+    /// What the key becomes, and why.
+    pub output: String,
+    pub output_note: String,
+    pub remapped: bool,
+}
+
+/// A question asked before something is deleted: what it says, and
+/// the message each answer sends.
+#[cfg(feature = "gtk")]
+#[derive(Clone, Debug)]
+pub struct Confirmation {
+    pub heading: String,
+    pub body: String,
+    /// What the button that goes ahead says.
+    pub confirm: &'static str,
+    pub yes: Message,
+    pub no: Message,
+}
+
+/// What the application needs from whatever hosts it: the things a
+/// desktop offers that each toolkit reaches in its own way.
+pub struct Host {
+    /// Where settings are kept; `None` when there is nowhere, and
+    /// nothing is then read or saved.
+    pub settings: Option<Box<dyn Store>>,
+    /// The installed applications, from the desktop entries the menus
+    /// show, for the application picker.
+    pub installed_apps: fn() -> Vec<apps::KnownApp>,
+    /// Hand a page to the default browser; whether that started.
+    pub open_url: fn(String) -> BoxFuture<'static, bool>,
+}
 
 /// A window's size, in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -666,9 +736,9 @@ pub struct App {
     /// the window list), kept out of sight until asked for.
     pub menu_troubleshooting: bool,
     /// The remapping log's window, while it is open.
-    pub log: Option<ui::log::LogWindow>,
+    pub log: Option<log::LogWindow>,
     /// The window list's window, while it is open.
-    pub window_list: Option<ui::windows::WindowListView>,
+    pub window_list: Option<window_list::WindowListView>,
     /// First-run setup, while it is open.
     pub setup: Option<Setup>,
     /// The dialog for undoing first-run setup, while open.
@@ -790,14 +860,17 @@ pub struct App {
     last_apply: Option<Instant>,
     /// Persistent settings store (None when unavailable or in tests).
     settings: Option<Box<dyn Store>>,
+    /// The host's [`Host::installed_apps`] and [`Host::open_url`].
+    installed_apps: fn() -> Vec<apps::KnownApp>,
+    open_url: fn(String) -> BoxFuture<'static, bool>,
     /// How large the deck is drawn.
     pub zoom: DeckZoom,
     /// The window's size in logical pixels, for what fitting the deck
     /// amounts to.
     window: WindowSize,
-    /// How much the toolkit pads the window's content on each side,
-    /// in logical pixels: room the deck does not have.
-    chrome_inset: f32,
+    /// The width of the window the deck cannot take, in logical
+    /// pixels: what the interface puts on either side of it.
+    deck_margin: f32,
 }
 
 impl App {
@@ -1142,7 +1215,7 @@ impl App {
                 format!("{} {}", cap.label, cap.sub)
             }
             Some(cap) if !cap.label.is_empty() => cap.label.to_owned(),
-            _ => ui::legend(code),
+            _ => model::legend(code),
         }
     }
 
@@ -1494,8 +1567,408 @@ impl App {
     /// fitted deck starts, and what the menu's `−` and `+` offer.
     pub fn fit_percent(&self) -> f32 {
         let (natural_width, _) = model::deck_size(&self.deck);
-        let room = ui::keyboard_view::deck_room(self.window.width - 2.0 * self.chrome_inset);
+        let room = self.window.width - self.deck_margin;
         zoom::fit_factor(natural_width, room) * 100.0
+    }
+
+    /// The remapping status as the header shows it: its tone and its
+    /// words, which deliberately avoid xremap and systemd.
+    pub fn remapping_status(&self) -> (Tone, &'static str) {
+        if let Some(target) = self.switching {
+            let label = match target {
+                service::Remapping::On => "Resuming Remapping",
+                service::Remapping::Off => "Pausing Remapping",
+            };
+            return (Tone::Holding, label);
+        }
+        // A change is on its way to the running service.
+        if self.apply_in_progress() {
+            return (Tone::Holding, "Applying Remaps");
+        }
+        let Some(status) = self.service else {
+            return (Tone::Idle, "Checking remapping…");
+        };
+        let tone = match status {
+            service::Status::Active => Tone::Running,
+            service::Status::Starting | service::Status::Stopping | service::Status::Inactive => {
+                Tone::Holding
+            }
+            service::Status::Restarting | service::Status::Failed => Tone::Failed,
+            service::Status::NotFound | service::Status::Unavailable => Tone::Idle,
+        };
+        (tone, status.label())
+    }
+
+    /// What pressing the remapping status does, and the hint that says
+    /// so: it stops or starts remapping, or, with nothing set up, opens
+    /// setup. `None` while a restart or a stop is already running, or
+    /// there is no systemd to ask.
+    pub fn remapping_press(&self) -> Option<(Message, &'static str)> {
+        match self.remapping_toggle() {
+            Some(target) => Some((
+                Message::SetRemapping(target),
+                match target {
+                    service::Remapping::On => "Start remapping again.",
+                    service::Remapping::Off => "Pause remapping.",
+                },
+            )),
+            None if self.service == Some(service::Status::NotFound) => {
+                Some((Message::MenuShowSetup, "Set up remapping."))
+            }
+            None => None,
+        }
+    }
+
+    /// What a profile holds, as the profile picker says it.
+    pub fn profile_summary(&self, id: &str) -> String {
+        let count = self.profile_maps.get(id).map_or(0, |maps| maps.len());
+        let layers = self.profile_layers.get(id).map_or(0, Vec::len);
+        let apps = self.profile_apps.get(id).map_or(0, Vec::len);
+        let plural = |count: usize| if count == 1 { "" } else { "s" };
+        let mut summary = if count == 0 {
+            "no mappings yet".to_owned()
+        } else {
+            format!("{count} mapping{}", plural(count))
+        };
+        if layers > 0 {
+            summary.push_str(&format!(" · {layers} layer{}", plural(layers)));
+        }
+        if apps > 0 {
+            summary.push_str(&format!(" · {apps} app{}", plural(apps)));
+        }
+        summary
+    }
+
+    /// Everything the tester shows, in words.
+    pub fn tester_readout(&self) -> TesterReadout {
+        let last = self.last.as_ref();
+        // A remapper grabs the keyboards it takes over, so their keys
+        // reach it alone and the tester would otherwise sit there
+        // looking broken. The way through is the header's remapping
+        // status, which releases the keyboard until it is pressed
+        // again.
+        let grabbed = self.grabbed_selection();
+        let mapped = last
+            .and_then(|last| self.mapping(last.code))
+            .and_then(|mapping| mapping.tap.clone());
+        let [ctrl, shift, alt, sup] = self.held_mods();
+        let [ctrl_name, shift_name, alt_name, super_name] = self.modifier_names();
+        TesterReadout {
+            notice: grabbed.map(|held| {
+                (
+                    format!("{} is being remapped", held.name),
+                    "pause remapping in the header to see its real key presses",
+                )
+            }),
+            heard: last.is_some(),
+            cap: last.map_or("—".to_owned(), |last| self.cap_label(last.code)),
+            title: last.map_or_else(
+                || "Press any key".to_owned(),
+                |last| self.key_name(last.code),
+            ),
+            code: last.map_or_else(
+                || {
+                    if grabbed.is_some() {
+                        "This keyboard is being remapped".to_owned()
+                    } else {
+                        format!("Listening to {}", self.device_label(&self.device))
+                    }
+                },
+                |last| last.code.to_owned(),
+            ),
+            device: last.map_or_else(
+                || "The tester works before you make a single mapping.".to_owned(),
+                |last| last.device.clone(),
+            ),
+            modifiers: [
+                (shift_name, shift),
+                (ctrl_name, ctrl),
+                (alt_name, alt),
+                (super_name, sup),
+            ],
+            output: last.map_or_else(
+                || "—".to_owned(),
+                |last| mapped.clone().unwrap_or_else(|| self.key_name(last.code)),
+            ),
+            output_note: match (last, &mapped) {
+                (None, _) => "output appears here".to_owned(),
+                (Some(_), Some(_)) => format!("remapped in {}", self.profile_name()),
+                (Some(_), None) => "no mapping — passes through".to_owned(),
+            },
+            remapped: mapped.is_some(),
+        }
+    }
+
+    /// What the shortcut editor says under its two chords.
+    pub fn rule_hint(&self) -> &'static str {
+        let rule = self.edit_rule.and_then(|edit| {
+            self.groups()
+                .get(edit.group)
+                .and_then(|group| edit.rule.and_then(|index| group.rules.get(index)))
+        });
+        if self.recording.is_some() {
+            "Hold the modifiers, then press a key; held modifiers show up as you press them. Escape cancels."
+        } else if rule.is_some_and(Rule::is_complete) {
+            if rule.is_some_and(|rule| rule.from.mods.iter().any(|m| m != "Any")) {
+                "Both sides recorded. Click a modifier to match only its left or right key."
+            } else {
+                "Both sides recorded. This shortcut is ready."
+            }
+        } else {
+            "Record both sides to complete this shortcut."
+        }
+    }
+
+    /// The shortcut groups in sections per application scope, in the
+    /// order their rules apply: each scope of the profile, then every
+    /// application. Each section is its heading and its groups' places
+    /// in [`Self::groups`]. The headings go unsaid (`None`) while
+    /// every group is for all applications.
+    pub fn group_sections(&self) -> Vec<(Option<String>, Vec<usize>)> {
+        let groups = self.groups();
+        let members = |wanted: &dyn Fn(&Group) -> bool| -> Vec<usize> {
+            groups
+                .iter()
+                .enumerate()
+                .filter(|(_, group)| wanted(group))
+                .map(|(index, _)| index)
+                .collect()
+        };
+        let mut sections: Vec<(String, Vec<usize>)> = self
+            .app_scopes()
+            .iter()
+            .map(|scope| {
+                (
+                    format!("In {}", scope.name),
+                    members(&|group| group.scope == scope.id),
+                )
+            })
+            .collect();
+        let scoped = |group: &Group| {
+            self.app_scopes()
+                .iter()
+                .any(|scope| scope.id == group.scope)
+        };
+        sections.push((
+            "In all applications".to_owned(),
+            members(&|group| !scoped(group)),
+        ));
+        sections.retain(|(_, members)| !members.is_empty());
+        let labelled = sections.len() > 1
+            || sections
+                .iter()
+                .any(|(label, _)| label != "In all applications");
+        sections
+            .into_iter()
+            .map(|(label, members)| (labelled.then_some(label), members))
+            .collect()
+    }
+
+    /// What confirming a profile's deletion asks: the profile's name,
+    /// and what goes with it.
+    pub fn delete_profile_prompt(&self) -> (&str, String) {
+        let profile = self
+            .confirm_delete
+            .as_ref()
+            .and_then(|id| self.profiles.iter().find(|profile| &profile.id == id));
+        let name = profile.map_or("this profile", |profile| profile.name.as_str());
+        let count = profile
+            .and_then(|profile| self.profile_maps.get(&profile.id))
+            .map_or(0, |maps| maps.len());
+        let layers = profile
+            .and_then(|profile| self.profile_layers.get(&profile.id))
+            .map_or(0, Vec::len);
+        let mut body = match count {
+            0 => "It has no mappings.".to_owned(),
+            1 => "Its 1 mapping is deleted with it.".to_owned(),
+            n => format!("Its {n} mappings are deleted with it."),
+        };
+        match layers {
+            0 => {}
+            1 => body.push_str(" Its layer goes with it."),
+            n => body.push_str(&format!(" Its {n} layers go with it.")),
+        }
+        body.push_str(" You can undo right after deleting.");
+        (name, body)
+    }
+
+    /// What confirming a layer's deletion asks: the layer's name, and
+    /// what goes with it.
+    pub fn delete_layer_prompt(&self) -> (&str, String) {
+        let layer = self
+            .confirm_delete_layer
+            .as_ref()
+            .and_then(|id| self.layers().iter().find(|layer| &layer.id == id));
+        let name = layer.map_or("this layer", |layer| layer.name.as_str());
+        let body = layer.map_or_else(
+            || "You can undo right after deleting.".to_owned(),
+            |layer| {
+                let key = self.key_name(&layer.trigger);
+                let jobs = match layer.keys.len() {
+                    0 => "Holding ".to_owned(),
+                    1 => "Its 1 key goes back to normal, and holding ".to_owned(),
+                    n => format!("Its {n} keys go back to normal, and holding "),
+                };
+                format!(
+                    "{jobs}{key} will do nothing special any more. You can undo right after deleting."
+                )
+            },
+        );
+        (name, body)
+    }
+
+    /// What confirming an application scope's removal asks: its name,
+    /// and what goes with it.
+    pub fn delete_app_prompt(&self) -> (&str, String) {
+        let scope = self
+            .confirm_delete_app
+            .as_ref()
+            .and_then(|id| self.app_scopes().iter().find(|scope| &scope.id == id));
+        let name = scope.map_or("this application", |scope| scope.name.as_str());
+        let body = scope.map_or_else(
+            || "You can undo right after removing.".to_owned(),
+            |scope| {
+                let keys = self
+                    .maps()
+                    .iter()
+                    .filter(|(_, mapping)| mapping.app == scope.id)
+                    .count();
+                let rules: usize = self
+                    .groups()
+                    .iter()
+                    .filter(|group| group.scope == scope.id)
+                    .map(|group| group.rules.len())
+                    .sum();
+                let mut body = match keys {
+                    0 => "No key differs there yet.".to_owned(),
+                    1 => "Its 1 key works like everywhere else again.".to_owned(),
+                    n => format!("Its {n} keys work like everywhere else again."),
+                };
+                match rules {
+                    0 => {}
+                    1 => body.push_str(" Its shortcut goes with it."),
+                    n => body.push_str(&format!(" Its {n} shortcuts go with it.")),
+                }
+                body.push_str(" You can undo right after removing.");
+                body
+            },
+        );
+        (name, body)
+    }
+
+    /// The question being asked before a profile, a layer, or an
+    /// application scope is deleted, if one is: the topmost, when more
+    /// than one is open.
+    #[cfg(feature = "gtk")]
+    pub fn confirmation(&self) -> Option<Confirmation> {
+        if self.confirm_delete.is_some() {
+            let (name, body) = self.delete_profile_prompt();
+            Some(Confirmation {
+                heading: format!("Delete {name}?"),
+                body,
+                confirm: "Delete profile",
+                yes: Message::DeleteConfirm,
+                no: Message::DeleteCancel,
+            })
+        } else if self.confirm_delete_layer.is_some() {
+            let (name, body) = self.delete_layer_prompt();
+            Some(Confirmation {
+                heading: format!("Delete {name}?"),
+                body,
+                confirm: "Delete layer",
+                yes: Message::DeleteLayerConfirm,
+                no: Message::DeleteLayerCancel,
+            })
+        } else if self.confirm_delete_app.is_some() {
+            let (name, body) = self.delete_app_prompt();
+            Some(Confirmation {
+                heading: format!("Remove {name}?"),
+                body,
+                confirm: "Remove application",
+                yes: Message::DeleteAppScopeConfirm,
+                no: Message::DeleteAppScopeCancel,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// What to do with the deck while `layer` is shown, and how much
+    /// the layer holds.
+    pub fn layer_hint(&self, layer: &Layer) -> String {
+        let key = self.key_name(&layer.trigger);
+        let jobs = layer.keys.len();
+        format!(
+            "Click a key to choose what it does while {key} is held. Bright: the held key. Tinted: keys with a job. Dimmed keys keep working normally · {jobs} key{} with a job",
+            if jobs == 1 { "" } else { "s" }
+        )
+    }
+
+    /// What to do with the deck while the application scope `scope` is
+    /// shown, and how many keys differ in it.
+    pub fn app_scope_hint(&self, scope: &AppScope) -> String {
+        let differ = self
+            .maps()
+            .iter()
+            .filter(|(_, mapping)| mapping.app == scope.id)
+            .count();
+        format!(
+            "Click a key to choose what it does while {} is in front. Tinted: keys that differ here. Faded: the all-applications remap still applies · {differ} key{} differ{}",
+            scope.name,
+            if differ == 1 { "" } else { "s" },
+            if differ == 1 { "s" } else { "" }
+        )
+    }
+
+    /// What holds `layer`, as its chip says it.
+    pub fn layer_hold(&self, layer: &Layer) -> String {
+        if layer.trigger.is_empty() {
+            "choose a key…".to_owned()
+        } else {
+            format!("hold {}", model::short(&self.key_name(&layer.trigger)))
+        }
+    }
+
+    /// The deck's size and layout, as the size picker names them.
+    pub fn size_label(&self) -> String {
+        format!(
+            "{} · {}",
+            keyboard::FORM_FACTORS[self.form].name,
+            if self.iso { "ISO" } else { "ANSI" }
+        )
+    }
+
+    /// The menu's troubleshooting tools, by name: the remapping log,
+    /// the window list, resetting all mappings, and undoing first-run
+    /// setup.
+    pub fn troubleshooting_tools(&self) -> Vec<(&'static str, Message)> {
+        let mut tools = Vec::with_capacity(4);
+        // Without systemd there is no service, and no log of it to read.
+        if self.service != Some(service::Status::Unavailable) {
+            tools.push(("Remapping log", Message::OpenLog));
+        }
+        tools.push(("Window list", Message::OpenWindowList));
+        // The tester has no mappings to reset.
+        if self.view != View::Tester {
+            tools.push(("Reset all mappings", Message::MenuReset));
+        }
+        tools.push(("Remove remapping setup", Message::MenuRemoveSetup));
+        tools
+    }
+
+    /// The scale the deck is drawn at: its zoom, in the room the window
+    /// leaves it. (The libcosmic view measures that room itself.)
+    #[cfg(feature = "gtk")]
+    pub fn deck_scale(&self) -> f32 {
+        let (natural_width, _) = model::deck_size(&self.deck);
+        self.zoom
+            .factor(natural_width, self.window.width - self.deck_margin)
+    }
+
+    /// Say how much of the window's width the deck cannot take: what
+    /// the interface puts on either side of it, in logical pixels.
+    pub fn set_deck_margin(&mut self, margin: f32) {
+        self.deck_margin = margin;
     }
 
     /// Draw the deck at `zoom` from now on, and remember it. A display
@@ -1554,6 +2027,15 @@ impl App {
     pub fn sheet_visible(&self) -> bool {
         (self.view == View::Keyboard && self.selected.is_some())
             || (self.view == View::Shortcuts && self.edit_rule.is_some())
+    }
+
+    /// How long a closing sheet still has to go, for an interface that
+    /// does not draw the closing frame by frame: [`Message::SheetAnimate`]
+    /// after that long clears it.
+    #[cfg(feature = "gtk")]
+    pub fn sheet_closes_in(&self) -> Option<Duration> {
+        self.sheet_closing
+            .map(|_| SHEET_ANIMATION.mul_f32(self.sheet_progress()))
     }
 
     /// Linear visibility of the sheet from hidden (0.0) to open (1.0).
@@ -1629,7 +2111,7 @@ impl App {
         if self.log.is_some() {
             return Effect::Window(SideWindow::Log, WindowAction::Focus).into();
         }
-        self.log = Some(ui::log::LogWindow::new());
+        self.log = Some(log::LogWindow::new());
         Effect::Window(SideWindow::Log, WindowAction::Open).into()
     }
 
@@ -1640,7 +2122,7 @@ impl App {
         if self.window_list.is_some() {
             return Effect::Window(SideWindow::WindowList, WindowAction::Focus).into();
         }
-        self.window_list = Some(ui::windows::WindowListView::new());
+        self.window_list = Some(window_list::WindowListView::new());
         Effect::Window(SideWindow::WindowList, WindowAction::Open).into()
     }
 
@@ -2167,7 +2649,8 @@ impl App {
         self.popover = None;
         self.rename_app = None;
         self.close_sheet();
-        Effects::run(async { Message::AppsCatalog(apps::catalog().await) })
+        let installed = self.installed_apps;
+        Effects::run(async move { Message::AppsCatalog(apps::catalog(installed()).await) })
     }
 
     /// Choose an application in the picker, or unchoose it. An
@@ -3075,10 +3558,15 @@ impl App {
 }
 
 impl App {
-    /// The application as it starts: the profiles saved in `settings`,
-    /// or the starter ones on a fresh install or without a store, and
-    /// what starting asks for.
-    pub fn new(settings: Option<Box<dyn Store>>) -> (Self, Effects) {
+    /// The application as it starts: the profiles saved in the host's
+    /// settings, or the starter ones on a fresh install or without a
+    /// store, and what starting asks for.
+    pub fn new(host: Host) -> (Self, Effects) {
+        let Host {
+            settings,
+            installed_apps,
+            open_url,
+        } = host;
         let mut stored = settings.as_ref().map(|store| store.load());
         let keyboard_layouts = stored
             .as_mut()
@@ -3208,9 +3696,11 @@ impl App {
             applying: None,
             last_apply: None,
             settings,
+            installed_apps,
+            open_url,
             zoom,
             window: WINDOW_SIZE,
-            chrome_inset: 0.0,
+            deck_margin: 0.0,
         };
 
         app.refresh_layout();
@@ -4014,15 +4504,11 @@ impl App {
                 }
             }
             Message::OpenUrl(url) => {
-                // xdg-open hands the page to the default browser; the
-                // detached spawn keeps the browser out of Keyloom's
-                // process tree.
+                let open = self.open_url;
                 return Effects::run(async move {
-                    let mut command = std::process::Command::new("xdg-open");
-                    command.arg(url);
                     Message::UrlOpened {
+                        opened: open(url.to_owned()).await,
                         url,
-                        opened: cosmic_launch::process::spawn(command).await.is_some(),
                     }
                 });
             }
@@ -4413,12 +4899,12 @@ fn saved_keyboard(device: &monitor::KeyboardDevice) -> SavedKeyboard {
 }
 
 /// Adapts the evdev watcher into this app's message stream.
-fn monitor_stream() -> impl Stream<Item = Message> + Send {
+pub(crate) fn monitor_stream() -> impl Stream<Item = Message> + Send {
     monitor::watch().map(Message::Monitor)
 }
 
 /// Adapts the xremap service watcher into this app's message stream.
-fn service_stream() -> impl Stream<Item = Message> + Send {
+pub(crate) fn service_stream() -> impl Stream<Item = Message> + Send {
     service::watch().map(Message::ServiceStatus)
 }
 
@@ -4449,17 +4935,17 @@ fn opens_setup_on_launch(state: SetupState) -> bool {
     state == SetupState::NotStarted
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "cosmic"))]
 mod e2e;
-#[cfg(test)]
+#[cfg(all(test, feature = "cosmic"))]
 mod screenshots;
-#[cfg(test)]
+#[cfg(all(test, feature = "cosmic"))]
 mod staging;
 
-#[cfg(test)]
+// The tests start from the application as the shell hands it over.
+#[cfg(all(test, feature = "cosmic"))]
 mod tests {
     use super::*;
-    use crate::config;
 
     fn app() -> App {
         staging::app()
@@ -5780,7 +6266,7 @@ mod tests {
     #[test]
     fn saved_layouts_restore_on_new_event_nodes_without_changing_profile_storage() {
         let dir = std::env::temp_dir().join(format!("keyloom-layouts-test-{}", std::process::id()));
-        let store: Box<dyn Store> = Box::new(config::CosmicStore::at(dir.clone()));
+        let store: Box<dyn Store> = Box::new(crate::cosmic_store::CosmicStore::at(dir.clone()));
         let mut original = app();
         let snapshot = KeyloomConfig::snapshot(
             &original.profile_state(),
@@ -8467,7 +8953,7 @@ mod tests {
         let _ = app.update(Message::OpenLog);
         let _ = app.update(Message::LogEvent(journal::Event::Entries(entries)));
         let log = app.log.as_ref().expect("the log window is open");
-        assert_eq!(log.reading, ui::log::Reading::Following);
+        assert_eq!(log.reading, log::Reading::Following);
         assert!(log.text().contains("Failed with result 'exit-code'"));
 
         let _ = app.update(Message::LogEvent(journal::Event::Ended(
@@ -8475,7 +8961,7 @@ mod tests {
         )));
         let _ = app.update(Message::LogRetry);
         let log = app.log.as_ref().expect("the log window is open");
-        assert_eq!(log.reading, ui::log::Reading::Starting);
+        assert_eq!(log.reading, log::Reading::Starting);
         assert_eq!(log.attempt, 1);
     }
 }

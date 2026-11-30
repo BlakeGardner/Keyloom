@@ -7,8 +7,7 @@ use cosmic::iced::{Alignment, Border, Length};
 use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
-use crate::app::{App, Message, Popover, View};
-use crate::service;
+use crate::app::{App, Message, Popover, Tone, View};
 use crate::ui::overlays;
 use crate::ui::theme::{accent, black, header_chip, muted, oklch, success, tab, white};
 use crate::ui::{txt, txt_semibold};
@@ -136,49 +135,18 @@ pub fn center(app: &App) -> Vec<Element<'_, Message>> {
     vec![nav.into()]
 }
 
-/// Amber: remapping is not carrying keys right now — paused, on its way
-/// up or down, or waiting on a change heading for the service.
-const HOLDING: (f32, f32, f32) = (0.78, 0.13, 85.0);
-
 /// The remap status chip and `⋯` overflow menu. Changes apply on
 /// their own, so there is no Apply control here; the chip itself
 /// pauses and starts remapping.
 pub fn end(app: &App) -> Vec<Element<'_, Message>> {
-    // Dot + state label. xremap and systemd are implementation details
-    // the wording deliberately avoids.
-    let (dot_color, label) = if let Some(target) = app.switching {
-        (
-            oklch(HOLDING.0, HOLDING.1, HOLDING.2),
-            match target {
-                service::Remapping::On => "Resuming Remapping",
-                service::Remapping::Off => "Pausing Remapping",
-            },
-        )
-    } else if app.apply_in_progress() {
-        // A change is on its way to the running service.
-        (oklch(HOLDING.0, HOLDING.1, HOLDING.2), "Applying Remaps")
-    } else {
-        match app.service {
-            Some(status) => (
-                match status {
-                    // Traffic-light green, never the accent: the dot's
-                    // colors carry meaning.
-                    service::Status::Active => success(),
-                    service::Status::Starting
-                    | service::Status::Stopping
-                    | service::Status::Inactive => oklch(HOLDING.0, HOLDING.1, HOLDING.2),
-                    // xremap exiting on its own is a failure, however
-                    // soon systemd starts it again.
-                    service::Status::Restarting | service::Status::Failed => {
-                        oklch(0.62, 0.19, 25.0)
-                    }
-                    // Nothing to act on: no unit, or no systemd to ask.
-                    service::Status::NotFound | service::Status::Unavailable => muted(),
-                },
-                status.label(),
-            ),
-            None => (muted(), "Checking remapping…"),
-        }
+    let (tone, label) = app.remapping_status();
+    let dot_color = match tone {
+        // Traffic-light green, never the accent: the dot's colors carry
+        // meaning.
+        Tone::Running => success(),
+        Tone::Holding => oklch(0.78, 0.13, 85.0),
+        Tone::Failed => oklch(0.62, 0.19, 25.0),
+        Tone::Idle => muted(),
     };
     // Widgets are built, not cloned: each branch below makes its own row.
     let status_row = move || {
@@ -212,17 +180,8 @@ pub fn end(app: &App) -> Vec<Element<'_, Message>> {
             hint_text,
         )
     };
-    let status: Element<'_, Message> = match app.remapping_toggle() {
-        Some(target) => chip(
-            Message::SetRemapping(target),
-            match target {
-                service::Remapping::On => "Start remapping again.",
-                service::Remapping::Off => "Pause remapping.",
-            },
-        ),
-        None if app.service == Some(service::Status::NotFound) => {
-            chip(Message::MenuShowSetup, "Set up remapping.")
-        }
+    let status: Element<'_, Message> = match app.remapping_press() {
+        Some((message, hint_text)) => chip(message, hint_text),
         None => container(status_row())
             .padding([7, 10])
             .class(ctheme::Container::custom(|_| container::Style {

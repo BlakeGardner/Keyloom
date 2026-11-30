@@ -9,17 +9,71 @@
 //! views in `ui`, and keep `App`.
 
 use cosmic::app::{Core, Task};
+use cosmic::desktop::{self, fde};
 use cosmic::iced::widget::operation::snap_to_end;
 use cosmic::iced::{Event, Size, Subscription, event, keyboard as iced_keyboard, window};
 use cosmic::prelude::*;
+use cosmic::theme::ThemeType;
+use futures::future::BoxFuture;
 
 use super::{
-    App, Effect, Effects, Message, NameField, SideWindow, View, WindowAction, WindowSize,
-    log_stream, monitor_stream, service_stream, window_list_stream,
+    App, Effect, Effects, Host, MIN_WINDOW_SIZE, Message, NameField, SideWindow, View, WINDOW_SIZE,
+    WindowAction, WindowSize, log_stream, monitor_stream, service_stream, window_list_stream,
 };
-use crate::config::{self, CosmicStore, Store};
+use crate::apps::{Icon, KnownApp};
+use crate::config::{self, Store};
+use crate::cosmic_store::CosmicStore;
+use crate::model::AppRef;
 use crate::ui;
-use crate::ui::zoom;
+use crate::ui::zoom::shortcut;
+use crate::zoom;
+
+/// Run Keyloom as a libcosmic application, until its window closes.
+pub fn run() -> cosmic::iced::Result {
+    // Before anything else: the icon lookup reads `XDG_DATA_DIRS` once,
+    // the first time libcosmic draws an icon.
+    if let Some(data_dirs) = crate::icons::fallback_data_dirs() {
+        // SAFETY: changing the environment is unsound only while another
+        // thread may be reading it, and no thread has been started yet:
+        // this is the first thing `main` does (it only calls this), and the runtime that
+        // starts them is created by `cosmic::app::run` below.
+        unsafe { std::env::set_var("XDG_DATA_DIRS", data_dirs) };
+    }
+
+    let settings = cosmic::app::Settings::default()
+        // Follow the desktop's light/dark preference live; the design
+        // tokens in `ui::theme` adapt to the mode.
+        .theme(startup_theme())
+        // Fit the 100% keyboard deck like a purpose-built tool.
+        .size(cosmic::iced::Size::new(
+            WINDOW_SIZE.width,
+            WINDOW_SIZE.height,
+        ))
+        .size_limits(
+            cosmic::iced::core::layout::Limits::NONE
+                .min_width(MIN_WINDOW_SIZE.width)
+                .min_height(MIN_WINDOW_SIZE.height),
+        );
+
+    cosmic::app::run::<Shell>(settings, ())
+}
+
+/// The theme to start from, always one libcosmic treats as the system's.
+///
+/// libcosmic's default reads COSMIC's theme-mode config and, when that is
+/// missing (every non-COSMIC desktop), falls back to a fixed dark theme.
+/// Its XDG portal handler then applies light/dark changes only to a
+/// *system* theme, so the fixed fallback would never follow GNOME or
+/// KDE. Starting from the system dark theme instead lets the portal's
+/// first report pick the mode and later changes keep applying.
+fn startup_theme() -> cosmic::Theme {
+    let preferred = cosmic::theme::system_preference();
+    if matches!(preferred.theme_type, ThemeType::System { .. }) {
+        preferred
+    } else {
+        cosmic::theme::system_dark()
+    }
+}
 
 /// What reaches the application from the runtime: a message for
 /// [`App`], or something about one of the windows, which only the
@@ -72,11 +126,12 @@ impl Shell {
         }
     }
 
-    /// How much libcosmic pads the content on each side of the window
-    /// (its own default when the app sets none).
-    fn chrome_inset(&self) -> f32 {
+    /// The width of the window the deck cannot take: libcosmic's
+    /// padding on each side of the content (its own default when the
+    /// app sets none), and the keyboard area's own around the deck.
+    fn deck_margin(&self) -> f32 {
         let window = &self.core.window;
-        if window.content_container {
+        let inset = if window.content_container {
             f32::from(
                 window
                     .border_padding
@@ -84,13 +139,14 @@ impl Shell {
             )
         } else {
             0.0
-        }
+        };
+        2.0 * inset + ui::keyboard_view::DECK_MARGIN
     }
 
     /// Give [`App`] a message and do what it asks for.
     fn deliver(&mut self, message: Message) -> Task<ShellMessage> {
         // Maximizing changes the padding, and arrives as a resize.
-        self.app.chrome_inset = self.chrome_inset();
+        self.app.set_deck_margin(self.deck_margin());
         let effects = self.app.update(message);
         self.perform(effects)
     }
@@ -201,6 +257,46 @@ impl App {
     }
 }
 
+/// Installed applications, from the desktop entries the menus show.
+fn installed_apps() -> Vec<KnownApp> {
+    let locales = fde::get_languages_from_env();
+    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+    desktop::load_applications(&locales, false, desktop.as_deref())
+        .map(|entry| {
+            // A desktop entry's StartupWMClass names the windows of
+            // applications that run through XWayland.
+            let aliases = entry
+                .wm_class
+                .filter(|class| !class.is_empty() && class != &entry.id)
+                .into_iter()
+                .collect();
+            KnownApp {
+                app: AppRef {
+                    id: entry.id,
+                    name: entry.name,
+                    aliases,
+                },
+                icon: Some(match entry.icon {
+                    fde::IconSource::Name(name) => Icon::Name(name),
+                    fde::IconSource::Path(path) => Icon::Path(path),
+                }),
+                open: false,
+                title: None,
+            }
+        })
+        .collect()
+}
+
+/// Hand `url` to the default browser with xdg-open; the detached spawn
+/// keeps the browser out of Keyloom's process tree.
+fn open_url(url: String) -> BoxFuture<'static, bool> {
+    Box::pin(async move {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(url);
+        cosmic_launch::process::spawn(command).await.is_some()
+    })
+}
+
 /// A view's elements, as the runtime wants them.
 fn for_runtime(elements: Vec<Element<'_, Message>>) -> Vec<Element<'_, ShellMessage>> {
     elements
@@ -232,19 +328,23 @@ impl cosmic::Application for Shell {
 
         // Tests drive the update loop against the demo state; never
         // read or write the real ~/.config from them.
-        let store = if cfg!(test) {
+        let settings = if cfg!(test) {
             None
         } else {
             CosmicStore::open().map(|store| Box::new(store) as Box<dyn Store>)
         };
-        let (app, effects) = App::new(store);
+        let (app, effects) = App::new(Host {
+            settings,
+            installed_apps,
+            open_url,
+        });
         let mut shell = Self {
             core,
             app,
             log_window: None,
             list_window: None,
         };
-        shell.app.chrome_inset = shell.chrome_inset();
+        shell.app.set_deck_margin(shell.deck_margin());
         shell.set_header_title(String::new());
         let task = shell.perform(effects);
         (shell, task)
@@ -383,7 +483,7 @@ fn runtime_events(event: Event, status: event::Status, id: window::Id) -> Option
             modifiers,
             ..
         }) if status == event::Status::Ignored && modifiers.control() => {
-            zoom::shortcut(&key, &modified_key).map(|step| ShellMessage::ZoomKey(id, step))
+            shortcut(&key, &modified_key).map(|step| ShellMessage::ZoomKey(id, step))
         }
         _ => None,
     }
@@ -404,6 +504,15 @@ mod tests {
     /// it would take; it is never run.
     fn deliver(shell: &mut Shell, message: ShellMessage) {
         let _task = shell.update(message);
+    }
+
+    #[test]
+    fn startup_theme_is_a_system_theme_so_portal_changes_apply() {
+        // Without this, libcosmic ignores portal light/dark reports.
+        assert!(matches!(
+            startup_theme().theme_type,
+            ThemeType::System { .. }
+        ));
     }
 
     #[test]

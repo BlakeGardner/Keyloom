@@ -8,8 +8,7 @@ use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
 use crate::app::{App, Message, Popover, View};
-use crate::keyboard;
-use crate::ui::model::{self, key_name, short};
+use crate::model::{self, key_name, short};
 use crate::ui::theme::{
     ButtonStyle, accent, accent_button, chip, fg, ghost_button, muted, oklch, tint, vgradient,
     white,
@@ -73,11 +72,7 @@ pub fn device_toolbar(app: &App) -> Element<'_, Message> {
             .align_y(Alignment::Center)
             .push(txt("Size", 11.0, muted()))
             .push(txt_semibold(
-                format!(
-                    "{} · {}",
-                    keyboard::FORM_FACTORS[app.form].name,
-                    if app.iso { "ISO" } else { "ANSI" }
-                ),
+                app.size_label(),
                 12.0,
                 oklch(0.93, 0.01, 152.0),
             ))
@@ -181,11 +176,7 @@ fn layer_chips(app: &App) -> Element<'_, Message> {
     );
     for layer in app.layers() {
         let active = app.layer.as_deref() == Some(layer.id.as_str());
-        let hold = if layer.trigger.is_empty() {
-            "choose a key…".to_owned()
-        } else {
-            format!("hold {}", short(&app.key_name(&layer.trigger)))
-        };
+        let hold = app.layer_hold(layer);
         chips.push(
             widget::button::custom(
                 widget::row::with_capacity(2)
@@ -288,17 +279,7 @@ fn app_bar(app: &App) -> Option<Element<'_, Message>> {
         txt_semibold(scope.name.clone(), 15.0, fg()).into()
     };
     let members = scope.members_short();
-    let differ = app
-        .maps()
-        .iter()
-        .filter(|(_, mapping)| mapping.app == scope.id)
-        .count();
-    let hint = format!(
-        "Click a key to choose what it does while {} is in front. Tinted: keys that differ here. Faded: the all-applications remap still applies · {differ} key{} differ{}",
-        scope.name,
-        if differ == 1 { "" } else { "s" },
-        if differ == 1 { "s" } else { "" }
-    );
+    let hint = app.app_scope_hint(scope);
     let mut heading = widget::row::with_capacity(9)
         .spacing(10)
         .align_y(Alignment::Center)
@@ -380,12 +361,7 @@ fn layer_bar(app: &App) -> Option<Element<'_, Message>> {
         } else {
             txt_semibold(layer.name.clone(), 15.0, fg()).into()
         };
-        let key = app.key_name(&layer.trigger);
-        let jobs = layer.keys.len();
-        let hint = format!(
-            "Click a key to choose what it does while {key} is held. Bright: the held key. Tinted: keys with a job. Dimmed keys keep working normally · {jobs} key{} with a job",
-            if jobs == 1 { "" } else { "s" }
-        );
+        let hint = app.layer_hint(layer);
         widget::column::with_capacity(2)
             .spacing(8)
             .push(
@@ -436,11 +412,10 @@ const SIDE_PADDING: f32 = 30.0;
 /// Room the deck's frame takes on each side of it.
 const FRAME: f32 = 5.0;
 
-/// The width a deck can take in a window `window_width` logical pixels
-/// wide before it has to scroll: what fitting it aims for.
-pub fn deck_room(window_width: f32) -> f32 {
-    window_width - 2.0 * (SIDE_PADDING + FRAME)
-}
+/// The width of its area the deck cannot take before it has to
+/// scroll: the padding and the frame on both sides of it. Fitting the
+/// deck aims for what is left.
+pub const DECK_MARGIN: f32 = 2.0 * (SIDE_PADDING + FRAME);
 
 /// The keyboard area: the tester's notice and panels (in the tester),
 /// the deck, and the empty state or mapping summary.

@@ -38,6 +38,53 @@ jobs:
       - name: Build
         run: cargo build --verbose --locked
 
+  # The application's logic must build with no interface at all: that
+  # is what keeps it free of the toolkit (see the `cosmic` feature in
+  # Cargo.toml).
+  core:
+    name: Core without an interface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check
+        run: cargo check --no-default-features --locked
+
+  # The interface drawn with GTK and libadwaita (the `gtk` feature),
+  # on the oldest GTK Keyloom is packaged for: Ubuntu 24.04's. Its
+  # tests drive the window on a compositor that draws to no screen.
+  gtk:
+    name: GTK interface
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev weston adwaita-icon-theme fonts-cantarell
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: gtk
+      - name: Clippy
+        run: cargo clippy --no-default-features --features gtk --all-targets --locked -- -D warnings
+      - name: Test
+        run: |
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          scripts/gtk/test.sh
+      - name: Upload the pictures of the window
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gtk-shots
+          path: target/gtk-shots
+          if-no-files-found: ignore
+
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
@@ -50,7 +97,7 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Clippy
-        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
 
   fmt:
     name: Format

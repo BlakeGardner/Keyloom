@@ -15,7 +15,7 @@ The implementation lives in [`src/keyboard.rs`](../src/keyboard.rs)
 (the form factors and guessing), [`src/known.rs`](../src/known.rs)
 (recognised models, the HID country code, the driver's settings),
 [`src/monitor.rs`](../src/monitor.rs) (device identity, scanning, and
-aggregation), [`src/ui/model.rs`](../src/ui/model.rs) (the decks), and
+aggregation), [`src/model.rs`](../src/model.rs) (the decks), and
 [`src/app.rs`](../src/app.rs) (selection and overrides).
 
 ## Selecting and overriding a keyboard

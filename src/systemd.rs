@@ -20,9 +20,9 @@ use std::fmt::{self, Write as _};
 use std::io;
 use std::sync::Arc;
 
-use cosmic::iced::futures::StreamExt;
-use cosmic::iced::futures::future::ready;
-use cosmic::iced::futures::stream::{self, BoxStream, SelectAll};
+use futures::StreamExt;
+use futures::future::ready;
+use futures::stream::{self, BoxStream, SelectAll};
 use zbus::message::{Sequence, Type};
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use zbus::{Connection, MatchRule, MessageStream};

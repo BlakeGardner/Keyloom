@@ -215,7 +215,7 @@ does not run.
 The Apple decks of [Supported_Keyboards.md](Supported_Keyboards.md), each
 staged from a recognised keyboard (`screenshots::decks`, written under
 `target/setup-shots/decks/`); their geometry, codes, and names are
-asserted in `src/ui/model.rs` and `src/app.rs` tests.
+asserted in `src/model.rs` and `src/app.rs` tests.
 
 | ID | State | Shows |
 | --- | --- | --- |

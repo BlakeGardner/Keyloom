@@ -24,8 +24,8 @@ use crate::ui::theme::{
     ButtonStyle, accent, accent_button, border, fg, ghost_button, menu_row, muted, oklch, quiet,
     scrim, tint, white,
 };
-use crate::ui::zoom;
 use crate::ui::{eyebrow, mono, popover_panel, txt, txt_semibold};
+use crate::zoom;
 
 /// A row inside a popover: name, optional subtitle, active check mark.
 fn popup_row<'a>(
@@ -107,29 +107,7 @@ pub fn profiles_popup(app: &App) -> Element<'_, Message> {
             );
             continue;
         }
-        let count = app
-            .profile_maps
-            .get(&profile.id)
-            .map_or(0, |maps| maps.len());
-        let layers = app.profile_layers.get(&profile.id).map_or(0, Vec::len);
-        let apps = app.profile_apps.get(&profile.id).map_or(0, Vec::len);
-        let mut sub = if count == 0 {
-            "no mappings yet".to_owned()
-        } else {
-            format!("{count} mapping{}", if count == 1 { "" } else { "s" })
-        };
-        if layers > 0 {
-            sub.push_str(&format!(
-                " · {layers} layer{}",
-                if layers == 1 { "" } else { "s" }
-            ));
-        }
-        if apps > 0 {
-            sub.push_str(&format!(
-                " · {apps} app{}",
-                if apps == 1 { "" } else { "s" }
-            ));
-        }
+        let sub = app.profile_summary(&profile.id);
         let row = popup_row(
             profile.name.clone(),
             Some(txt(sub, 10.5, muted()).into()),
@@ -309,18 +287,7 @@ fn troubleshooting(app: &App) -> Element<'_, Message> {
         return disclosure.into();
     }
 
-    let mut tools: Vec<(&str, Message)> = Vec::with_capacity(4);
-    // Without systemd there is no service, and no log of it to read.
-    if app.service != Some(service::Status::Unavailable) {
-        tools.push(("Remapping log", Message::OpenLog));
-    }
-    tools.push(("Window list", Message::OpenWindowList));
-    // The tester has no mappings to reset.
-    if app.view != View::Tester {
-        tools.push(("Reset all mappings", Message::MenuReset));
-    }
-    tools.push(("Remove remapping setup", Message::MenuRemoveSetup));
-    tools
+    app.troubleshooting_tools()
         .into_iter()
         .fold(
             widget::column::with_capacity(5).spacing(2).push(disclosure),
@@ -595,7 +562,7 @@ pub fn remaps_dialog(app: &App) -> Element<'_, Message> {
         ));
     }
     for (index, (code, mapping)) in maps.iter().enumerate() {
-        if crate::ui::model::key(code).is_none() {
+        if crate::model::key(code).is_none() {
             continue;
         }
         let mut full_to = if mapping.normal {
@@ -824,27 +791,7 @@ pub fn remove_mapping_dialog(app: &App) -> Element<'_, Message> {
 
 /// The delete-layer confirmation dialog.
 pub fn delete_layer_dialog(app: &App) -> Element<'_, Message> {
-    let layer = app
-        .confirm_delete_layer
-        .as_ref()
-        .and_then(|id| app.layers().iter().find(|layer| &layer.id == id));
-    let name = layer.map_or("this layer", |layer| layer.name.as_str());
-    let body = layer.map_or_else(
-        || "You can undo right after deleting.".to_owned(),
-        |layer| {
-            let key = app.key_name(&layer.trigger);
-            let jobs = match layer.keys.len() {
-                0 => String::new(),
-                1 => "Its 1 key goes back to normal, and holding ".to_owned(),
-                n => format!("Its {n} keys go back to normal, and holding "),
-            };
-            if jobs.is_empty() {
-                format!("Holding {key} will do nothing special any more. You can undo right after deleting.")
-            } else {
-                format!("{jobs}{key} will do nothing special any more. You can undo right after deleting.")
-            }
-        },
-    );
+    let (name, body) = app.delete_layer_prompt();
 
     let buttons = widget::row::with_capacity(3)
         .spacing(10)
@@ -877,39 +824,7 @@ pub fn delete_layer_dialog(app: &App) -> Element<'_, Message> {
 
 /// The delete-application-scope confirmation dialog.
 pub fn delete_app_dialog(app: &App) -> Element<'_, Message> {
-    let scope = app
-        .confirm_delete_app
-        .as_ref()
-        .and_then(|id| app.app_scopes().iter().find(|scope| &scope.id == id));
-    let name = scope.map_or("this application", |scope| scope.name.as_str());
-    let body = scope.map_or_else(
-        || "You can undo right after removing.".to_owned(),
-        |scope| {
-            let keys = app
-                .maps()
-                .iter()
-                .filter(|(_, mapping)| mapping.app == scope.id)
-                .count();
-            let rules: usize = app
-                .groups()
-                .iter()
-                .filter(|group| group.scope == scope.id)
-                .map(|group| group.rules.len())
-                .sum();
-            let mut body = match keys {
-                0 => "No key differs there yet.".to_owned(),
-                1 => "Its 1 key works like everywhere else again.".to_owned(),
-                n => format!("Its {n} keys work like everywhere else again."),
-            };
-            match rules {
-                0 => {}
-                1 => body.push_str(" Its shortcut goes with it."),
-                n => body.push_str(&format!(" Its {n} shortcuts go with it.")),
-            }
-            body.push_str(" You can undo right after removing.");
-            body
-        },
-    );
+    let (name, body) = app.delete_app_prompt();
 
     let buttons = widget::row::with_capacity(3)
         .spacing(10)
@@ -985,7 +900,7 @@ pub fn group_scope_popup(app: &App, index: usize) -> Element<'_, Message> {
 /// The side chooser of one modifier in the edited shortcut's input
 /// chord: either key of the pair, or one side alone.
 pub fn modifier_side_popup(app: &App, index: usize) -> Element<'_, Message> {
-    use crate::ui::model::{MODS, ModifierSide, parse_modifier};
+    use crate::model::{MODS, ModifierSide, parse_modifier};
     let current = app
         .edit_rule
         .and_then(|edit| app.groups().get(edit.group).zip(edit.rule))
@@ -1355,28 +1270,7 @@ pub fn replace_edits_dialog() -> Element<'static, Message> {
 
 /// The delete-profile confirmation dialog.
 pub fn delete_profile_dialog(app: &App) -> Element<'_, Message> {
-    let profile = app
-        .confirm_delete
-        .as_ref()
-        .and_then(|id| app.profiles.iter().find(|profile| &profile.id == id));
-    let name = profile.map_or("this profile", |profile| profile.name.as_str());
-    let count = profile
-        .and_then(|profile| app.profile_maps.get(&profile.id))
-        .map_or(0, |maps| maps.len());
-    let layers = profile
-        .and_then(|profile| app.profile_layers.get(&profile.id))
-        .map_or(0, Vec::len);
-    let mut body = match count {
-        0 => "It has no mappings.".to_owned(),
-        1 => "Its 1 mapping is deleted with it.".to_owned(),
-        n => format!("Its {n} mappings are deleted with it."),
-    };
-    match layers {
-        0 => {}
-        1 => body.push_str(" Its layer goes with it."),
-        n => body.push_str(&format!(" Its {n} layers go with it.")),
-    }
-    body.push_str(" You can undo right after deleting.");
+    let (name, body) = app.delete_profile_prompt();
 
     let buttons = widget::row::with_capacity(3)
         .spacing(10)

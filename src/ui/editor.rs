@@ -6,7 +6,7 @@ use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
 use crate::app::{App, Message, Mode};
-use crate::ui::model::{ACTION_GROUPS, MODS, auto_group, key_name, short};
+use crate::model::{ACTION_GROUPS, MODS, auto_group, key_name, short};
 use crate::ui::theme::{
     ButtonStyle, accent, accent_filled, black, border, fg, flat_button, flat_tab, keycap, muted,
     oklch, outline_button, quiet, tint, white,
@@ -352,7 +352,7 @@ pub fn key_editor_footer(app: &App) -> Element<'_, Message> {
         ("Back to normal in this layer", true)
     } else if app.app_scope.is_some() {
         ("Same as all applications", own)
-    } else if !crate::ui::model::every_device(&app.device) {
+    } else if !crate::model::every_device(&app.device) {
         ("Same as all keyboards", own)
     } else {
         ("Restore original key", true)

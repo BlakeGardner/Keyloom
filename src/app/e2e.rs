@@ -45,7 +45,8 @@ use crate::config::DeckZoom;
 use crate::install;
 use crate::session::Desktop;
 use crate::setup::{ActionError, Facts, GroupCheck, Step, UinputCheck, UnitCheck, XremapCheck};
-use crate::ui::zoom;
+use crate::ui;
+use crate::zoom;
 
 /// What a fix that asks for a password shows while the prompt is up.
 const APPROVAL: &str = "Waiting for approval…";

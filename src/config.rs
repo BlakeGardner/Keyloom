@@ -7,13 +7,10 @@
 
 use std::collections::HashMap;
 
-use cosmic::cosmic_config::{
-    self, ConfigSet, CosmicConfigEntry, cosmic_config_derive::CosmicConfigEntry,
-};
 use serde::{Deserialize, Serialize};
 
+use crate::model::{self, AppScope, Group, Keyboards, Layer, Maps, Profile};
 use crate::monitor::KeyboardId;
-use crate::ui::model::{self, AppScope, Group, Keyboards, Layer, Maps, Profile};
 
 /// The application id, shared with the `cosmic::Application` impl.
 pub const APP_ID: &str = "io.github.blakegardner.Keyloom";
@@ -69,7 +66,7 @@ pub struct KeyboardLayouts {
 }
 
 /// How large the deck is drawn: fitted to the window, or a chosen
-/// percentage of its natural size (`ui::zoom`).
+/// percentage of its natural size ([`crate::zoom`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DeckZoom {
     /// As large as the window allows, up to the natural size.
@@ -100,7 +97,7 @@ pub type StoreError = Box<dyn std::error::Error>;
 /// The application reads it once, as it starts, and afterwards only
 /// writes: everything after a change to the profiles, or one display
 /// choice on its own, which rewrites nothing else. It names no
-/// storage: [`CosmicStore`] is the one there is.
+/// storage: [`crate::cosmic_store::CosmicStore`] is the one there is.
 pub trait Store {
     /// Everything stored, with defaults for whatever is missing (a
     /// fresh install has nothing stored at all).
@@ -116,51 +113,8 @@ pub trait Store {
     fn save_deck_zoom(&self, zoom: DeckZoom) -> Result<(), StoreError>;
 }
 
-/// The store kept with cosmic-config.
-pub struct CosmicStore(cosmic_config::Config);
-
-impl CosmicStore {
-    /// The store for this app, or `None` (having said why) when it
-    /// cannot be opened.
-    pub fn open() -> Option<Self> {
-        KeyloomConfig::handle().map(Self)
-    }
-
-    /// A store of a test's own, kept under `dir`.
-    #[cfg(test)]
-    pub fn at(dir: std::path::PathBuf) -> Self {
-        Self(
-            cosmic_config::Config::with_custom_path(APP_ID, KeyloomConfig::VERSION, dir)
-                .expect("a store under a temporary directory"),
-        )
-    }
-}
-
-impl Store for CosmicStore {
-    fn load(&self) -> KeyloomConfig {
-        KeyloomConfig::load(&self.0)
-    }
-
-    fn save(&self, config: &KeyloomConfig) -> Result<(), StoreError> {
-        Ok(config.write_entry(&self.0)?)
-    }
-
-    fn save_setup(&self, setup: SetupState) -> Result<(), StoreError> {
-        Ok(self.0.set("setup", setup)?)
-    }
-
-    fn save_keyboard_layouts(&self, layouts: &KeyboardLayouts) -> Result<(), StoreError> {
-        Ok(self.0.set("keyboard_layouts", layouts)?)
-    }
-
-    fn save_deck_zoom(&self, zoom: DeckZoom) -> Result<(), StoreError> {
-        Ok(self.0.set("deck_zoom", zoom)?)
-    }
-}
-
 /// Everything Keyloom persists between sessions.
-#[derive(Clone, Debug, Default, PartialEq, Eq, CosmicConfigEntry)]
-#[version = 1]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyloomConfig {
     /// Profile that was active when the app last saved.
     pub active_profile: String,
@@ -179,26 +133,6 @@ pub struct KeyloomConfig {
 }
 
 impl KeyloomConfig {
-    /// Open the cosmic-config store for this app and version.
-    pub fn handle() -> Option<cosmic_config::Config> {
-        match cosmic_config::Config::new(APP_ID, Self::VERSION) {
-            Ok(handle) => Some(handle),
-            Err(err) => {
-                eprintln!("keyloom: settings store unavailable: {err}");
-                None
-            }
-        }
-    }
-
-    /// Load the stored entry, falling back to defaults for anything
-    /// missing (a fresh install has no stored fields at all).
-    pub fn load(handle: &cosmic_config::Config) -> Self {
-        match Self::get_entry(handle) {
-            Ok(config) => config,
-            Err((_, config)) => config,
-        }
-    }
-
     /// Snapshot the app's in-memory profile state for saving.
     pub fn snapshot(
         state: &ProfileState,
@@ -268,12 +202,12 @@ impl KeyloomConfig {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::ui::model::{AppRef, Chord, Mapping, Rule, SavedKeyboard, navigation_layer};
+    use crate::model::{AppRef, Chord, Mapping, Rule, SavedKeyboard, navigation_layer};
 
     /// A Bluetooth Magic Keyboard's scope id and what is saved for it.
-    fn magic_keyboard() -> (String, SavedKeyboard) {
+    pub(crate) fn magic_keyboard() -> (String, SavedKeyboard) {
         (
             "0005:004c:029a:uniq=a4:83:e7:0b:52:10".to_owned(),
             SavedKeyboard {
@@ -285,7 +219,7 @@ mod tests {
     }
 
     /// A scope covering one application, for the tests.
-    fn terminal_scope() -> AppScope {
+    pub(crate) fn terminal_scope() -> AppScope {
         AppScope {
             id: "app-1".to_owned(),
             name: "COSMIC Terminal".to_owned(),
@@ -298,7 +232,7 @@ mod tests {
     }
 
     /// A shortcut group limited to [`terminal_scope`].
-    fn terminal_group() -> Group {
+    pub(crate) fn terminal_group() -> Group {
         Group {
             id: "g1".to_owned(),
             name: "Terminals".to_owned(),
@@ -472,173 +406,5 @@ mod tests {
             ..KeyloomConfig::default()
         };
         assert_eq!(config.into_state().active, "default");
-    }
-
-    #[test]
-    fn write_and_load_round_trip_through_the_store() {
-        let dir = std::env::temp_dir().join(format!("keyloom-config-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let handle =
-            cosmic_config::Config::with_custom_path(APP_ID, KeyloomConfig::VERSION, dir.clone())
-                .expect("custom-path store");
-
-        let config = KeyloomConfig {
-            active_profile: "laptop".to_owned(),
-            profiles: vec![StoredProfile {
-                id: "laptop".to_owned(),
-                name: "Laptop".to_owned(),
-                mappings: vec![
-                    (
-                        "CapsLock".to_owned(),
-                        Mapping {
-                            tap: Some("Escape".to_owned()),
-                            hold: Some("Control".to_owned()),
-                            device: "all".to_owned(),
-                            ..Mapping::default()
-                        },
-                    ),
-                    // The same key, kept normal in the terminal.
-                    (
-                        "CapsLock".to_owned(),
-                        Mapping {
-                            device: "all".to_owned(),
-                            app: "app-1".to_owned(),
-                            normal: true,
-                            ..Mapping::default()
-                        },
-                    ),
-                ],
-                layers: vec![navigation_layer()],
-                apps: vec![terminal_scope()],
-                groups: vec![terminal_group()],
-            }],
-            custom_profiles: 3,
-            keyboard_layouts: KeyboardLayouts {
-                all: LayoutOverride {
-                    form: Some(1),
-                    iso: None,
-                },
-                devices: HashMap::from([(
-                    KeyboardId::new(
-                        evdev::InputId::new(evdev::BusType::BUS_USB, 1, 2, 1),
-                        Some("serial-1"),
-                        None,
-                        "Keyboard",
-                    ),
-                    LayoutOverride {
-                        form: Some(3),
-                        iso: Some(true),
-                    },
-                )]),
-            },
-            setup: SetupState::Complete,
-            deck_zoom: DeckZoom::Percent(150),
-            keyboards: Keyboards::from([magic_keyboard()]),
-        };
-        config.write_entry(&handle).unwrap();
-        assert_eq!(KeyloomConfig::load(&handle), config);
-
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn existing_store_without_keyboard_layouts_preserves_profiles() {
-        use cosmic_config::ConfigSet;
-        let dir =
-            std::env::temp_dir().join(format!("keyloom-legacy-config-test-{}", std::process::id()));
-        let handle =
-            cosmic_config::Config::with_custom_path(APP_ID, KeyloomConfig::VERSION, dir.clone())
-                .unwrap();
-        let profiles = vec![StoredProfile {
-            id: "existing".to_owned(),
-            name: "Existing profile".to_owned(),
-            ..StoredProfile::default()
-        }];
-        handle.set("profiles", &profiles).unwrap();
-        handle.set("active_profile", "existing").unwrap();
-        handle.set("custom_profiles", 5_u32).unwrap();
-
-        let loaded = KeyloomConfig::load(&handle);
-        assert_eq!(loaded.profiles, profiles);
-        assert_eq!(loaded.active_profile, "existing");
-        assert_eq!(loaded.custom_profiles, 5);
-        assert_eq!(loaded.keyboard_layouts, KeyboardLayouts::default());
-        assert_eq!(
-            loaded.setup,
-            SetupState::NotStarted,
-            "an existing store without a setup record has not been through setup"
-        );
-        assert_eq!(
-            loaded.deck_zoom,
-            DeckZoom::Fit,
-            "a store from before zooming shows the deck fitted to the window"
-        );
-        assert!(
-            loaded.keyboards.is_empty(),
-            "a store from before keyboards were remembered has none"
-        );
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    /// Profiles saved before layers, application scopes, and shortcut
-    /// groups existed lack those fields, and their mappings lack the
-    /// application scope; they load with none rather than failing.
-    #[test]
-    fn profiles_stored_without_layers_still_load() {
-        use cosmic_config::ConfigSet;
-        let dir = std::env::temp_dir().join(format!(
-            "keyloom-prelayer-config-test-{}",
-            std::process::id()
-        ));
-        let handle =
-            cosmic_config::Config::with_custom_path(APP_ID, KeyloomConfig::VERSION, dir.clone())
-                .unwrap();
-        #[derive(Serialize)]
-        struct OldMapping {
-            tap: Option<String>,
-            hold: Option<String>,
-            device: String,
-            swap: bool,
-        }
-        #[derive(Serialize)]
-        struct OldProfile {
-            id: String,
-            name: String,
-            mappings: Vec<(String, OldMapping)>,
-        }
-        let old = vec![OldProfile {
-            id: "laptop".to_owned(),
-            name: "Laptop".to_owned(),
-            mappings: vec![(
-                "CapsLock".to_owned(),
-                OldMapping {
-                    tap: Some("Escape".to_owned()),
-                    hold: None,
-                    device: "all".to_owned(),
-                    swap: false,
-                },
-            )],
-        }];
-        handle.set("profiles", &old).unwrap();
-
-        let loaded = KeyloomConfig::load(&handle);
-        assert_eq!(loaded.profiles.len(), 1);
-        assert_eq!(loaded.profiles[0].name, "Laptop");
-        assert_eq!(
-            loaded.profiles[0].mappings,
-            vec![(
-                "CapsLock".to_owned(),
-                Mapping {
-                    tap: Some("Escape".to_owned()),
-                    device: "all".to_owned(),
-                    ..Mapping::default()
-                },
-            )],
-            "an old mapping applies in every application"
-        );
-        assert!(loaded.profiles[0].layers.is_empty());
-        assert!(loaded.profiles[0].apps.is_empty());
-        assert!(loaded.profiles[0].groups.is_empty());
-        std::fs::remove_dir_all(dir).unwrap();
     }
 }

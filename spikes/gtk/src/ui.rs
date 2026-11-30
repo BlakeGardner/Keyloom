@@ -1,5 +1,3 @@
-//! Keyloom's `ui::model`, under the path its own code expects.
+//! The key model under the name the spike's screens use.
 
-#[allow(dead_code)]
-#[path = "../../../src/ui/model.rs"]
-pub mod model;
+pub use crate::model;

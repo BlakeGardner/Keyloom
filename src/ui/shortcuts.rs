@@ -6,7 +6,7 @@ use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
 use crate::app::{App, EditRule, Message, Popover, Side};
-use crate::ui::model::{Chord, MODS, modifier_short};
+use crate::model::{Chord, MODS, modifier_short};
 use crate::ui::theme::{
     ButtonStyle, accent, accent_button, accent_filled, ghost_button, muted, oklch, quiet, tint,
     white,
@@ -72,35 +72,9 @@ pub fn view(app: &App) -> Element<'_, Message> {
     }
 
     // Groups in sections per application scope, in the order their
-    // rules apply: each scope of the profile, then every application.
-    let mut sections: Vec<(String, Vec<usize>)> = Vec::with_capacity(app.app_scopes().len() + 1);
-    for scope in app.app_scopes() {
-        let members: Vec<usize> = groups
-            .iter()
-            .enumerate()
-            .filter(|(_, group)| group.scope == scope.id)
-            .map(|(gi, _)| gi)
-            .collect();
-        if !members.is_empty() {
-            sections.push((format!("In {}", scope.name), members));
-        }
-    }
-    let general: Vec<usize> = groups
-        .iter()
-        .enumerate()
-        .filter(|(_, group)| !app.app_scopes().iter().any(|scope| scope.id == group.scope))
-        .map(|(gi, _)| gi)
-        .collect();
-    if !general.is_empty() {
-        sections.push(("In all applications".to_owned(), general));
-    }
-    let labelled = sections.len() > 1
-        || sections
-            .iter()
-            .any(|(label, _)| label != "In all applications");
-
-    for (label, members) in sections {
-        if labelled {
+    // rules apply.
+    for (label, members) in app.group_sections() {
+        if let Some(label) = label {
             column = column.push(container(eyebrow(&label)).padding(Padding {
                 top: 6.0,
                 right: 4.0,
@@ -438,17 +412,7 @@ pub fn rule_editor<'a>(app: &'a App) -> Element<'a, Message> {
             ))
     };
 
-    let hint = if app.recording.is_some() {
-        "Hold the modifiers, then press a key; held modifiers show up as you press them. Escape cancels."
-    } else if rule.is_some_and(crate::ui::model::Rule::is_complete) {
-        if rule.is_some_and(|rule| rule.from.mods.iter().any(|m| m != "Any")) {
-            "Both sides recorded. Click a modifier to match only its left or right key."
-        } else {
-            "Both sides recorded. This shortcut is ready."
-        }
-    } else {
-        "Record both sides to complete this shortcut."
-    };
+    let hint = app.rule_hint();
 
     let any_mod = group.any_mod;
 
@@ -605,7 +569,7 @@ pub fn rule_editor_footer(app: &App) -> Element<'_, Message> {
                 .get(edit.group)
                 .and_then(|group| edit.rule.and_then(|index| group.rules.get(index)))
         })
-        .is_some_and(crate::ui::model::Rule::is_complete);
+        .is_some_and(crate::model::Rule::is_complete);
 
     let mut done = widget::button::custom(
         txt_semibold("Done", 14.0, crate::ui::theme::bg())
