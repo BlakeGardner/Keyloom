@@ -17,7 +17,7 @@
 //! at a time on the one thread GTK allows.
 
 use std::cell::{Ref, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,8 @@ use relm4::prelude::*;
 
 use super::{Init, Input, Runs, Shell};
 use crate::app::{App, Host, Message, Popover};
+use crate::config::Store;
+use crate::file_store::FileStore;
 
 /// Set by `scripts/gtk/test.sh` once the display is one of its own.
 const HEADLESS: &str = "KEYLOOM_GTK_TEST_DISPLAY";
@@ -54,7 +56,15 @@ impl Driver {
     /// delivers the outcome itself ([`Self::deliver`]).
     #[track_caller]
     pub fn start() -> Self {
-        Self::open(Runs::Dropped)
+        Self::open(Runs::Dropped, None)
+    }
+
+    /// [`start`](Self::start), keeping settings under `dir`: what a
+    /// window there saved, the next one starts from.
+    #[track_caller]
+    pub fn start_keeping_settings(dir: &Path) -> Self {
+        let store = FileStore::at(dir.to_path_buf());
+        Self::open(Runs::Dropped, Some(Box::new(store)))
     }
 
     /// [`start`](Self::start), but running what the application asks
@@ -62,13 +72,13 @@ impl Driver {
     /// then ask for nothing that touches the machine.
     #[track_caller]
     pub fn running_what_is_asked() -> Self {
-        Self::open(Runs::Performed)
+        Self::open(Runs::Performed, None)
     }
 
     #[track_caller]
-    fn open(runs: Runs) -> Self {
+    fn open(runs: Runs, settings: Option<Box<dyn Store>>) -> Self {
         let host = Host {
-            settings: None,
+            settings,
             installed_apps: Vec::new,
             open_url: no_browser,
         };

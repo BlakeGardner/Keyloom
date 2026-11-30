@@ -12,8 +12,8 @@
 //! with its pickers, layers, and applications, the deck with its zoom,
 //! the key editor, the remaps list, the tester, the shortcuts, the log
 //! and the window list in windows of their own, first-run setup and
-//! its undoing, the About dialog, and toasts. Keeping settings between
-//! sessions is still to come.
+//! its undoing, the About dialog, and toasts. Settings are kept in a
+//! file of Keyloom's own ([`crate::file_store`]).
 
 mod deck;
 mod editor;
@@ -46,7 +46,8 @@ use crate::app::{
     WindowAction, WindowSize, log_stream, monitor_stream, service_stream, window_list_stream,
 };
 use crate::apps;
-use crate::config::APP_ID;
+use crate::config::{APP_ID, Store};
+use crate::file_store::FileStore;
 use crate::model::AppRef;
 use crate::zoom::{Step, Wheel};
 
@@ -72,8 +73,7 @@ pub fn run() -> ExitCode {
 /// What GTK's side of the desktop offers the application.
 fn host() -> Host {
     Host {
-        // Nothing is kept between sessions yet.
-        settings: None,
+        settings: FileStore::open().map(|store| Box::new(store) as Box<dyn Store>),
         installed_apps,
         open_url,
     }
@@ -1181,6 +1181,51 @@ mod tests {
                 .any(|text| text.starts_with("Could not open a browser · ")),
             "{shown:#?}"
         );
+    }
+
+    /// What is set up in one session is there in the next: the remaps,
+    /// how the deck is drawn, and that setup was put off.
+    #[gtk::test]
+    fn settings_are_kept_between_sessions() {
+        let dir = crate::testing::TempDir::new("gtk-settings");
+        {
+            let driver = Driver::start_keeping_settings(dir.path());
+            // A first launch walks through setup.
+            driver.expect_shown(&["Your keyboard, the way you want it"]);
+            driver.press("Set up later");
+            driver.press("Caps");
+            driver.press("Escape");
+            driver.press("Done");
+            driver.press("Main Menu");
+            driver.press("Zoom in");
+            let size = driver.app().size_label();
+            driver.press(&size);
+            driver.press("60%");
+        }
+
+        let driver = Driver::start_keeping_settings(dir.path());
+
+        assert!(driver.app().setup.is_none(), "setup waits in the menu now");
+        let tap = driver
+            .app()
+            .mapping("CapsLock")
+            .and_then(|mapping| mapping.tap.clone());
+        assert_eq!(tap.as_deref(), Some("Escape"));
+        assert_ne!(driver.app().zoom.label(), "Fit");
+        assert_eq!(driver.app().form, crate::keyboard::FORM_SIXTY);
+        driver.expect_shown(&[model::short("Escape"), "60% · ANSI", "View remaps · 1"]);
+    }
+
+    /// A window that keeps no settings starts afresh every time.
+    #[gtk::test]
+    fn without_a_store_nothing_is_kept() {
+        {
+            let driver = driver();
+            driver.press("Caps");
+            driver.press("Escape");
+        }
+
+        assert!(driver().app().maps().is_empty());
     }
 
     /// Otherwise a test runs none of it: pausing remapping asks for

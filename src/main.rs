@@ -17,6 +17,9 @@ mod apps;
 mod config;
 #[cfg(feature = "cosmic")]
 mod cosmic_store;
+// The store the GTK interface keeps its settings in.
+#[cfg(any(feature = "gtk", test))]
+mod file_store;
 #[cfg(feature = "cosmic")]
 mod icons;
 mod install;
