@@ -8,10 +8,10 @@ use cosmic::widget::{self, container};
 use cosmic::{Element, theme as ctheme};
 
 use crate::app::Message;
-use crate::app::log::{LogWindow, Reading};
-use crate::journal::{self, End, Entry, Severity, Source};
+use crate::app::log::LogWindow;
+use crate::journal::{Entry, Severity, Source};
 use crate::ui::keyboard_view::rule;
-use crate::ui::theme::{ghost_button, muted, oklch, success, white};
+use crate::ui::theme::{ghost_button, muted, oklch, white};
 use crate::ui::{hspace, txt, txt_semibold};
 
 /// The window's title.
@@ -79,11 +79,8 @@ const TOOLBAR_HEIGHT: f32 = 50.0;
 
 /// Whether the log is being followed, and what can be done with it.
 fn toolbar(log: &LogWindow) -> Element<'_, Message> {
-    let (dot_color, label) = match log.reading {
-        Reading::Starting => (muted(), "Reading the log…"),
-        Reading::Following => (success(), "Following live"),
-        Reading::Ended(_) => (oklch(0.62, 0.19, 25.0), "Stopped"),
-    };
+    let (health, label) = log.status();
+    let dot_color = crate::ui::health_color(health);
     let dot = container(widget::Space::new().width(7.0).height(7.0)).class(
         ctheme::Container::custom(move |_| container::Style {
             background: Some(dot_color.into()),
@@ -148,60 +145,23 @@ fn banner(log: &LogWindow) -> Option<Element<'_, Message>> {
             },
         )
     };
-    let (title, body): (&str, Element<'_, Message>) = match &log.reading {
-        Reading::Ended(End::Missing) => (
-            "The log can't be read",
-            txt(
-                "Keyloom reads the log with journalctl, which isn't installed on this system.",
-                12.0,
-                muted(),
-            )
-            .into(),
-        ),
-        Reading::Ended(End::NotStarted(reason)) => (
-            "The log can't be read",
-            txt(
-                format!("journalctl could not be started: {reason}"),
-                12.0,
-                muted(),
-            )
-            .into(),
-        ),
-        Reading::Ended(End::Exited(code)) => {
-            let mut body = widget::column::with_capacity(3).spacing(6);
-            if log.notices.is_empty() {
-                body = body.push(txt(
-                    match code {
-                        Some(code) => format!("journalctl stopped with status {code}."),
-                        None => "journalctl was stopped.".to_owned(),
-                    },
-                    12.0,
-                    muted(),
-                ));
-            } else {
-                body = body.push(said());
-            }
-            body = body.push(txt(
-                format!(
-                    "Where the journal is kept only in memory, reading it usually takes \
-                     membership in the systemd-journal group. In a terminal: {}",
-                    journal::terminal_command()
-                ),
-                11.5,
-                muted(),
-            ));
-            ("The log stopped updating", body.into())
-        }
-        Reading::Starting | Reading::Following if !log.notices.is_empty() => {
-            return Some(
-                container(said())
-                    .padding([0, 14, 8, 14])
-                    .width(Length::Fill)
-                    .into(),
-            );
-        }
-        Reading::Starting | Reading::Following => return None,
+    let banner = log.banner()?;
+    let Some(title) = banner.title else {
+        // Only what journalctl said about itself.
+        return Some(
+            container(said())
+                .padding([0, 14, 8, 14])
+                .width(Length::Fill)
+                .into(),
+        );
     };
+    let mut body = widget::column::with_capacity(3).spacing(6);
+    if banner.notices {
+        body = body.push(said());
+    }
+    for (line, fine) in banner.lines {
+        body = body.push(txt(line, if fine { 11.5 } else { 12.0 }, muted()));
+    }
 
     let card = widget::row::with_capacity(2)
         .spacing(16)
@@ -246,17 +206,8 @@ fn entries(log: &LogWindow) -> Element<'_, Message> {
         .spacing(2)
         .padding([2, 18, 16, 16]);
     if log.has_earlier() {
-        column = column.push(
-            container(txt(
-                format!(
-                    "Older entries are left out here; {} shows them all.",
-                    journal::terminal_command()
-                ),
-                11.5,
-                muted(),
-            ))
-            .padding([6, 0, 0, 0]),
-        );
+        column = column
+            .push(container(txt(LogWindow::earlier_note(), 11.5, muted())).padding([6, 0, 0, 0]));
     }
     let mut previous: Option<&Entry> = None;
     for entry in log.entries() {
@@ -327,15 +278,7 @@ fn line(entry: &Entry) -> Element<'_, Message> {
 
 /// What the list shows with nothing to draw.
 fn empty(log: &LogWindow) -> Element<'_, Message> {
-    let (title, body) = match log.reading {
-        Reading::Starting => ("Reading the log…", None),
-        // The banner says why.
-        Reading::Ended(_) => ("", None),
-        Reading::Following => (
-            "Nothing logged yet",
-            Some("Lines appear here as the remapping service writes them."),
-        ),
-    };
+    let (title, body) = log.standing_in();
     let mut column = widget::column::with_capacity(2)
         .spacing(6)
         .align_x(Alignment::Center);

@@ -10,14 +10,17 @@
 //! It is being built screen by screen and is not the interface Keyloom
 //! ships yet: so far it has the window and its header, the toolbar
 //! with its pickers, layers, and applications, the deck with its zoom,
-//! the key editor, the tester, the shortcuts, the About dialog, and
-//! toasts.
+//! the key editor, the remaps list, the tester, the shortcuts, the log
+//! and the window list in windows of their own, the About dialog, and
+//! toasts. Setup, and keeping settings, are still to come.
 
 mod deck;
 mod editor;
 mod header;
 mod picker;
+mod remaps;
 mod shortcuts;
+mod side;
 mod style;
 mod tester;
 #[cfg(test)]
@@ -37,8 +40,8 @@ use relm4::gtk::{self, gdk, gio, glib};
 use relm4::prelude::*;
 
 use crate::app::{
-    App, Effect, Effects, Host, Message, Popover, Side, View, WINDOW_SIZE, WindowSize,
-    monitor_stream, service_stream,
+    App, Effect, Effects, Host, Message, Popover, Side, SideWindow, View, WINDOW_SIZE,
+    WindowAction, WindowSize, log_stream, monitor_stream, service_stream, window_list_stream,
 };
 use crate::apps;
 use crate::config::APP_ID;
@@ -167,10 +170,56 @@ pub enum Input {
     PopoverClosed(Popover),
     /// The About dialog went away.
     AboutClosed,
-    /// A confirmation was answered, or dismissed: `true` to go ahead.
-    Confirmed(bool),
+    /// A confirmation was answered, or dismissed.
+    Confirmed(Answer),
+    /// Listening for a key to remap was called off from its dialog.
+    ChoosingCancelled,
+    /// A side window was closed, however it was closed.
+    SideClosed(SideWindow),
+    /// The log was scrolled: whether that left it at its end.
+    LogScrolled(bool),
+    /// The button on the toast was pressed.
+    ToastPressed,
     /// The desktop switched between light and dark.
     AppearanceChanged,
+}
+
+/// How a confirmation was answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Cancel,
+    /// Go ahead.
+    Confirm,
+    /// Go ahead the second way offered.
+    Also,
+}
+
+/// A stream being followed in the background, and what ends it.
+struct Following(relm4::JoinHandle<()>);
+
+impl Following {
+    /// Follow `stream`, handing each of its messages to the shell,
+    /// until the stream ends, the shell goes, or this is dropped.
+    fn start(
+        stream: impl futures::Stream<Item = Message> + Send + 'static,
+        sender: &ComponentSender<Shell>,
+    ) -> Self {
+        let input = sender.input_sender().clone();
+        Self(relm4::spawn(async move {
+            let mut stream = std::pin::pin!(stream);
+            while let Some(message) = stream.next().await {
+                if input.send(Input::App(message)).is_err() {
+                    break;
+                }
+            }
+        }))
+    }
+}
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// What a text field has sent that the application has not been seen
@@ -210,9 +259,25 @@ pub struct Shell {
     header: header::Header,
     /// The About dialog, while it is open.
     about: Option<adw::AboutDialog>,
-    /// The question being asked before something is deleted, while
-    /// one is, and the messages its answers send.
-    confirming: Option<(adw::AlertDialog, Message, Message)>,
+    /// The question being asked before something is deleted or
+    /// replaced, while one is, and the messages its answers send:
+    /// cancelling, going ahead, and going ahead the second way.
+    confirming: Option<(adw::AlertDialog, Message, Message, Option<Message>)>,
+    /// The notice that a key to remap is being listened for.
+    choosing: Option<adw::AlertDialog>,
+    /// The remaps list, while it is open.
+    remaps: Option<remaps::RemapsDialog>,
+    view_remaps: gtk::Button,
+    /// The log's window and the window list's, while they are open.
+    log: Option<side::LogView>,
+    windows: Option<side::ListView>,
+    /// Whether the machine's keyboards, service, and journal are
+    /// followed; a test follows none of them.
+    watch: bool,
+    /// The journal being read for the log, by the attempt it is.
+    reading_log: Option<(u64, Following)>,
+    /// xremap being asked for the open windows.
+    listing_windows: Option<Following>,
     toolbar: toolbar::Toolbar,
     tester: tester::Tester,
     shortcuts: shortcuts::Shortcuts,
@@ -233,7 +298,9 @@ pub struct Shell {
     toasts: adw::ToastOverlay,
     /// The application's toast that is on screen, by its id, and the
     /// widget showing it.
-    toast_shown: Option<(u64, adw::Toast)>,
+    toast_shown: Option<(u64, Option<&'static str>, adw::Toast)>,
+    /// What the toast's button sends.
+    toast_press: Option<Message>,
     theme_css: gtk::CssProvider,
     /// The watch on the desktop's appearance. It is on an object that
     /// outlives the window, so the shell has to take it off again.
@@ -258,7 +325,7 @@ impl Shell {
 
     /// Do what handling a message asked for, in GTK's terms.
     fn perform(
-        &self,
+        &mut self,
         effects: Effects,
         sender: &ComponentSender<Self>,
         root: &adw::ApplicationWindow,
@@ -274,9 +341,45 @@ impl Shell {
                     self.header.edit(field);
                     self.toolbar.edit(field);
                 }
-                // What these act on is not drawn yet: the log and the
-                // side windows.
-                Effect::ScrollLogToEnd | Effect::Window(..) => {}
+                Effect::ScrollLogToEnd => {
+                    if let Some(log) = &self.log {
+                        log.scroll_to_end();
+                    }
+                }
+                Effect::Window(which, WindowAction::Open) => {
+                    let app = self.app.borrow();
+                    match which {
+                        SideWindow::Log => {
+                            let mut view = side::LogView::open(sender);
+                            if let Some(log) = &app.log {
+                                view.refresh(log, sender);
+                            }
+                            self.log = Some(view);
+                        }
+                        SideWindow::WindowList => {
+                            let mut view = side::ListView::open(sender);
+                            if let Some(list) = &app.window_list {
+                                view.refresh(list);
+                            }
+                            self.windows = Some(view);
+                        }
+                    }
+                }
+                Effect::Window(which, action) => {
+                    let window = match which {
+                        SideWindow::Log => self.log.as_ref().map(side::LogView::window),
+                        SideWindow::WindowList => self.windows.as_ref().map(side::ListView::window),
+                    };
+                    match (window, action) {
+                        (Some(window), WindowAction::Focus | WindowAction::Open) => {
+                            window.present();
+                        }
+                        (Some(window), WindowAction::Close) => window.close(),
+                        // The windows have GTK's own header bars, which
+                        // move, maximize, and minimize them unasked.
+                        _ => {}
+                    }
+                }
             }
         }
     }
@@ -340,16 +443,91 @@ impl Shell {
                 .build();
             dialog.add_responses(&[("cancel", "Cancel"), ("confirm", question.confirm)]);
             dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+            if let Some((label, _)) = &question.also {
+                dialog.add_response("also", label);
+                dialog.set_response_appearance("also", adw::ResponseAppearance::Suggested);
+            }
             let answered = sender.clone();
             dialog.connect_response(None, move |_, response| {
-                answered.input(Input::Confirmed(response == "confirm"));
+                answered.input(Input::Confirmed(match response {
+                    "confirm" => Answer::Confirm,
+                    "also" => Answer::Also,
+                    _ => Answer::Cancel,
+                }));
             });
             dialog.present(Some(root));
-            self.confirming = Some((dialog, question.yes, question.no));
+            let also = question.also.map(|(_, message)| message);
+            self.confirming = Some((dialog, question.no, question.yes, also));
         } else if app.confirmation().is_none()
             && let Some((dialog, ..)) = self.confirming.take()
         {
             dialog.force_close();
+        }
+
+        // The remaps list, and under the deck the way into it.
+        let listing = app.view == View::Keyboard && app.remaps_open;
+        if listing {
+            self.remaps
+                .get_or_insert_with(|| remaps::RemapsDialog::open(root, sender))
+                .refresh(&app, sender);
+        } else if let Some(remaps) = self.remaps.take() {
+            remaps.close();
+        }
+        self.view_remaps.set_visible(
+            app.view == View::Keyboard
+                && app.layer.is_none()
+                && app.selected.is_none()
+                && !app.maps().is_empty(),
+        );
+        self.view_remaps
+            .set_label(&format!("View remaps · {}", app.maps().len()));
+
+        // A key no deck draws is chosen by pressing it.
+        let choosing = app.view == View::Keyboard && app.choosing_key;
+        if choosing && self.choosing.is_none() {
+            let notice = adw::AlertDialog::builder()
+                .heading("Press the key you want to remap")
+                .body(
+                    "Any key works, including the ones the keyboard above doesn't draw: media \
+                     and brightness keys, and Mission Control or Launchpad on Apple keyboards. \
+                     The editor opens for it.\n\nModifier keys are ignored while listening. \
+                     Escape cancels.",
+                )
+                .close_response("cancel")
+                .build();
+            notice.add_response("cancel", "Cancel");
+            let cancelled = sender.clone();
+            notice.connect_response(None, move |_, _| cancelled.input(Input::ChoosingCancelled));
+            notice.present(Some(root));
+            self.choosing = Some(notice);
+        } else if !choosing && let Some(notice) = self.choosing.take() {
+            notice.force_close();
+        }
+
+        // The side windows show what the application holds for them,
+        // and what they show is followed only while they are open.
+        if let (Some(view), Some(log)) = (&mut self.log, &app.log) {
+            view.refresh(log, sender);
+        }
+        if let (Some(view), Some(list)) = (&mut self.windows, &app.window_list) {
+            view.refresh(list);
+        }
+        match app.log.as_ref().filter(|_| self.watch) {
+            // Another attempt is another reading: journalctl starts
+            // afresh.
+            Some(log) => {
+                if self.reading_log.as_ref().map(|(attempt, _)| *attempt) != Some(log.attempt) {
+                    let following = Following::start(log_stream(&log.attempt), sender);
+                    self.reading_log = Some((log.attempt, following));
+                }
+            }
+            None => self.reading_log = None,
+        }
+        if app.window_list.is_some() && self.watch {
+            self.listing_windows
+                .get_or_insert_with(|| Following::start(window_list_stream(), sender));
+        } else {
+            self.listing_windows = None;
         }
 
         // The application picker is open while the application has one.
@@ -390,12 +568,29 @@ impl Shell {
             editor.close();
         }
 
+        // The toast, with the one thing it offers: the log, when it
+        // reports a failure of the service, or else taking back what
+        // was just done.
         let toast = app.toast.as_ref();
-        let shown = self.toast_shown.as_ref().map(|(id, _)| *id);
-        if shown != toast.map(|toast| toast.id) {
-            if let Some((_, widget)) = self.toast_shown.take() {
+        let offer = toast.and_then(|toast| {
+            if toast.offers_log {
+                Some(("Show log", Message::OpenLog))
+            } else if app.undo.is_some() && app.view != View::Tester {
+                Some(("Undo", Message::Undo))
+            } else {
+                None
+            }
+        });
+        let wanted = toast.map(|toast| (toast.id, offer.as_ref().map(|(label, _)| *label)));
+        let shown = self
+            .toast_shown
+            .as_ref()
+            .map(|(id, label, _)| (*id, *label));
+        if shown != wanted {
+            if let Some((.., widget)) = self.toast_shown.take() {
                 widget.dismiss();
             }
+            self.toast_press = None;
             if let Some(toast) = toast {
                 let title = if toast.sub.is_empty() {
                     toast.text.clone()
@@ -408,8 +603,15 @@ impl Shell {
                     // The application ends its toasts itself.
                     .timeout(0)
                     .build();
+                let label = offer.as_ref().map(|(label, _)| *label);
+                if let Some((label, message)) = offer {
+                    widget.set_button_label(Some(label));
+                    let pressed = sender.clone();
+                    widget.connect_button_clicked(move |_| pressed.input(Input::ToastPressed));
+                    self.toast_press = Some(message);
+                }
                 self.toasts.add_toast(widget.clone());
-                self.toast_shown = Some((toast.id, widget));
+                self.toast_shown = Some((toast.id, label, widget));
             }
         }
     }
@@ -639,6 +841,12 @@ impl Component for Shell {
                                         Click a key above to choose its new action.",
                                     add_css_class: "dim-label",
                                 },
+
+                                #[local_ref]
+                                view_remaps -> gtk::Button {
+                                    set_halign: gtk::Align::End,
+                                    connect_clicked => Input::App(Message::OpenRemaps),
+                                },
                             },
                         },
 
@@ -679,6 +887,14 @@ impl Component for Shell {
             header: header::Header::new(&sender),
             about: None,
             confirming: None,
+            choosing: None,
+            remaps: None,
+            view_remaps: gtk::Button::new(),
+            log: None,
+            windows: None,
+            watch,
+            reading_log: None,
+            listing_windows: None,
             toolbar: toolbar::Toolbar::new(&sender),
             tester: tester::Tester::new(),
             shortcuts: shortcuts::Shortcuts::new(),
@@ -691,6 +907,7 @@ impl Component for Shell {
             sheet_closing: false,
             toasts: adw::ToastOverlay::new(),
             toast_shown: None,
+            toast_press: None,
             theme_css,
             appearance: Some(appearance),
         };
@@ -702,6 +919,7 @@ impl Component for Shell {
         let tester = &model.tester.widget().clone();
         let shortcuts = &model.shortcuts.widget().clone();
         let getting_started = &model.getting_started.clone();
+        let view_remaps = &model.view_remaps.clone();
         let widgets = view_output!();
 
         if watch {
@@ -756,9 +974,44 @@ impl Component for Shell {
                     self.deliver(Message::CloseOverlays, &sender, root);
                 }
             }
-            Input::Confirmed(go_ahead) => {
-                if let Some((_, yes, no)) = self.confirming.take() {
-                    self.deliver(if go_ahead { yes } else { no }, &sender, root);
+            Input::Confirmed(answer) => {
+                if let Some((_, no, yes, also)) = self.confirming.take() {
+                    let message = match answer {
+                        Answer::Confirm => yes,
+                        Answer::Also => also.unwrap_or(yes),
+                        Answer::Cancel => no,
+                    };
+                    self.deliver(message, &sender, root);
+                }
+            }
+            Input::ChoosingCancelled => {
+                self.choosing = None;
+                if self.app.borrow().choosing_key {
+                    self.deliver(Message::CancelChooseKey, &sender, root);
+                }
+            }
+            Input::SideClosed(which) => {
+                let closed = match which {
+                    SideWindow::Log => {
+                        self.log = None;
+                        Message::LogClosed
+                    }
+                    SideWindow::WindowList => {
+                        self.windows = None;
+                        Message::WindowListClosed
+                    }
+                };
+                self.deliver(closed, &sender, root);
+            }
+            Input::LogScrolled(at_end) => {
+                let known = self.app.borrow().log.as_ref().map(|log| log.at_end);
+                if known.is_some_and(|known| known != at_end) {
+                    self.deliver(Message::LogScrolled(at_end), &sender, root);
+                }
+            }
+            Input::ToastPressed => {
+                if let Some(message) = self.toast_press.clone() {
+                    self.deliver(message, &sender, root);
                 }
             }
             Input::AboutClosed => {
@@ -800,6 +1053,13 @@ impl Component for Shell {
         }
         style::uninstall(&self.theme_css);
         self.deck.shutdown();
+        // The side windows go with the main one.
+        if let Some(log) = self.log.take() {
+            log.window().destroy();
+        }
+        if let Some(windows) = self.windows.take() {
+            windows.window().destroy();
+        }
     }
 }
 

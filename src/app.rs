@@ -94,8 +94,8 @@ pub struct TesterReadout {
     pub remapped: bool,
 }
 
-/// A question asked before something is deleted: what it says, and
-/// the message each answer sends.
+/// A question asked before something is deleted or replaced: what it
+/// says, and the message each answer sends.
 #[cfg(feature = "gtk")]
 #[derive(Clone, Debug)]
 pub struct Confirmation {
@@ -105,6 +105,23 @@ pub struct Confirmation {
     pub confirm: &'static str,
     pub yes: Message,
     pub no: Message,
+    /// A second way to go ahead, and its message, where there is one.
+    pub also: Option<(&'static str, Message)>,
+}
+
+/// What asking before the remap file is replaced says.
+pub const REPLACE_EDITS_BODY: &str = "keyloom.yml has changes that Keyloom didn't make. Making this change rewrites the file from your remaps here, so they will be lost. Keyloom can keep a copy of the file beside it first.";
+
+/// One remap of the profile in use, as the remaps list words it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemapRow {
+    /// Its place among the profile's mappings.
+    pub index: usize,
+    pub key: String,
+    /// What the key becomes, with what it does when held.
+    pub becomes: String,
+    /// Where the remap applies.
+    pub scope: String,
 }
 
 /// What the application needs from whatever hosts it: the things a
@@ -1792,6 +1809,70 @@ impl App {
         (name, body)
     }
 
+    /// The profile's remaps, as the remaps list words them. Mappings of
+    /// keys Keyloom does not know are left out.
+    pub fn remap_rows(&self) -> Vec<RemapRow> {
+        self.maps()
+            .iter()
+            .enumerate()
+            .filter(|(_, (code, _))| model::key(code).is_some())
+            .map(|(index, (code, mapping))| {
+                let mut becomes = if mapping.normal {
+                    format!("{} · normal here", self.key_name(code))
+                } else {
+                    mapping.tap.clone().unwrap_or_else(|| self.key_name(code))
+                };
+                if let Some(hold) = &mapping.hold {
+                    becomes.push_str(&format!(" · When held: {hold}"));
+                }
+                RemapRow {
+                    index,
+                    key: self.key_name(code),
+                    becomes,
+                    scope: self.scope_label(mapping),
+                }
+            })
+            .collect()
+    }
+
+    /// What the remaps list says about itself.
+    pub fn remaps_description(&self) -> String {
+        let count = self.maps().len();
+        format!(
+            "{} · {count} mapping{} in this profile. Select a remap to edit it, or remove it here.",
+            self.profile_name(),
+            if count == 1 { "" } else { "s" }
+        )
+    }
+
+    /// What confirming a remap's removal asks: the key's name, and
+    /// what removing does.
+    pub fn remove_mapping_prompt(&self) -> (String, String) {
+        let entry = self
+            .confirm_remove_mapping
+            .and_then(|index| self.maps().get(index));
+        let name = entry.map_or_else(|| "this key".to_owned(), |(code, _)| self.key_name(code));
+        let scope = entry
+            .map(|(_, mapping)| mapping)
+            .filter(|mapping| !mapping.is_general())
+            .map_or_else(String::new, |mapping| {
+                format!(" for {}", self.scope_label(mapping))
+            });
+        let body = format!(
+            "This removes the remap{scope} from {} and restores the key's behavior there. You can undo right after removing.",
+            self.profile_name()
+        );
+        (name, body)
+    }
+
+    /// What asking before every mapping is reset says.
+    pub fn reset_mappings_body(&self) -> String {
+        format!(
+            "This removes all mappings, layers, applications, and shortcuts from {} and restores the keys' original behavior.",
+            self.profile_name()
+        )
+    }
+
     /// What confirming a layer's deletion asks: the layer's name, and
     /// what goes with it.
     pub fn delete_layer_prompt(&self) -> (&str, String) {
@@ -1856,12 +1937,25 @@ impl App {
         (name, body)
     }
 
-    /// The question being asked before a profile, a layer, or an
-    /// application scope is deleted, if one is: the topmost, when more
-    /// than one is open.
+    /// The question being asked before something is deleted or
+    /// replaced, if one is: the topmost, when more than one is open.
     #[cfg(feature = "gtk")]
     pub fn confirmation(&self) -> Option<Confirmation> {
-        if self.confirm_delete.is_some() {
+        // Above the dialogs a change can come from, which may still be
+        // open behind it.
+        if self.confirm_replace_edits {
+            Some(Confirmation {
+                heading: "Replace keyloom.yml?".to_owned(),
+                body: REPLACE_EDITS_BODY.to_owned(),
+                confirm: "Replace",
+                yes: Message::ConfigEditsReplace { keep_copy: false },
+                no: Message::ConfigEditsKeep,
+                also: Some((
+                    "Keep a copy and replace",
+                    Message::ConfigEditsReplace { keep_copy: true },
+                )),
+            })
+        } else if self.confirm_delete.is_some() {
             let (name, body) = self.delete_profile_prompt();
             Some(Confirmation {
                 heading: format!("Delete {name}?"),
@@ -1869,6 +1963,7 @@ impl App {
                 confirm: "Delete profile",
                 yes: Message::DeleteConfirm,
                 no: Message::DeleteCancel,
+                also: None,
             })
         } else if self.confirm_delete_layer.is_some() {
             let (name, body) = self.delete_layer_prompt();
@@ -1878,6 +1973,7 @@ impl App {
                 confirm: "Delete layer",
                 yes: Message::DeleteLayerConfirm,
                 no: Message::DeleteLayerCancel,
+                also: None,
             })
         } else if self.confirm_delete_app.is_some() {
             let (name, body) = self.delete_app_prompt();
@@ -1887,6 +1983,26 @@ impl App {
                 confirm: "Remove application",
                 yes: Message::DeleteAppScopeConfirm,
                 no: Message::DeleteAppScopeCancel,
+                also: None,
+            })
+        } else if self.confirm_reset_mappings.is_some() {
+            Some(Confirmation {
+                heading: "Reset all mappings?".to_owned(),
+                body: self.reset_mappings_body(),
+                confirm: "Reset all mappings",
+                yes: Message::ResetMappingsConfirm,
+                no: Message::ResetMappingsCancel,
+                also: None,
+            })
+        } else if self.confirm_remove_mapping.is_some() {
+            let (name, body) = self.remove_mapping_prompt();
+            Some(Confirmation {
+                heading: format!("Remove remap for {name}?"),
+                body,
+                confirm: "Remove remap",
+                yes: Message::RemoveMappingConfirm,
+                no: Message::RemoveMappingCancel,
+                also: None,
             })
         } else {
             None
@@ -4910,13 +5026,13 @@ pub(crate) fn service_stream() -> impl Stream<Item = Message> + Send {
 
 /// Adapts following the service's log into this app's message stream;
 /// each attempt (the subscription's identity) follows it anew.
-fn log_stream(_attempt: &u64) -> impl Stream<Item = Message> + Send + use<> {
+pub(crate) fn log_stream(_attempt: &u64) -> impl Stream<Item = Message> + Send + use<> {
     journal::follow().map(Message::LogEvent)
 }
 
 /// Adapts asking xremap for the open windows, every few seconds, into
 /// this app's message stream.
-fn window_list_stream() -> impl Stream<Item = Message> + Send {
+pub(crate) fn window_list_stream() -> impl Stream<Item = Message> + Send {
     apps::watch_windows().map(Message::WindowListUpdated)
 }
 

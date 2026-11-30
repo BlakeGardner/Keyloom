@@ -2,6 +2,7 @@
 //! about the open windows ([`crate::apps::watch_windows`]). Drawing it
 //! is `ui::windows`'s.
 
+use super::log::Health;
 use crate::apps::{self, Window};
 
 /// The window list while it is open.
@@ -18,6 +19,54 @@ pub struct WindowListView {
 }
 
 impl WindowListView {
+    /// Whether the list is up to date, in a few words.
+    pub fn status(&self) -> (Health, String) {
+        match &self.list {
+            None => (Health::Waiting, "Asking for the open windows…".to_owned()),
+            Some(apps::WindowList { windows: Ok(_), .. }) => (
+                Health::Good,
+                format!("Updating every {} seconds", apps::REFRESH.as_secs()),
+            ),
+            Some(apps::WindowList {
+                windows: Err(_), ..
+            }) => (Health::Stopped, "Not listed".to_owned()),
+        }
+    }
+
+    /// The command the rows come from.
+    pub fn command(&self) -> String {
+        self.list
+            .as_ref()
+            .and_then(|list| list.binary.as_ref())
+            .map_or_else(
+                || "xremap --list-windows".to_owned(),
+                |binary| format!("{} --list-windows", binary.display()),
+            )
+    }
+
+    /// Why no windows are listed, when xremap could not list them.
+    pub fn error(&self) -> Option<&str> {
+        match &self.list {
+            Some(apps::WindowList {
+                windows: Err(error),
+                ..
+            }) => Some(error),
+            _ => None,
+        }
+    }
+
+    /// What the list says with no rows to draw; empty when the error
+    /// above it says why.
+    pub fn standing_in(&self) -> &'static str {
+        match &self.list {
+            None => "Asking for the open windows…",
+            Some(apps::WindowList { windows: Ok(_), .. }) => "The desktop reports no windows.",
+            Some(apps::WindowList {
+                windows: Err(_), ..
+            }) => "",
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             list: None,

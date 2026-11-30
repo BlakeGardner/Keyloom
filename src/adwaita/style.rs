@@ -269,6 +269,7 @@ const RULES: &str = "
   min-height: 24px;
 }
 .chord.recording { border-color: @kl_accent; background-color: @kl_mapped_bottom; }
+.side-banner { padding: 12px 14px; }
 .scope-chip { padding: 5px 12px; border-radius: 8px; font-weight: 600; }
 .scope-bar { padding: 12px 16px; }
 ";

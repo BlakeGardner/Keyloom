@@ -161,12 +161,97 @@ impl Driver {
 
     /// Every text the window shows.
     pub fn texts(&self) -> Vec<String> {
-        self.showing()
+        texts_of(&self.showing())
+    }
+
+    /// The window beside the main one titled `title`, if it is open.
+    fn side_window(title: &str) -> Option<gtk::Window> {
+        gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|widget| widget.downcast::<gtk::Window>().ok())
+            .find(|window| window.is_visible() && window.title().as_deref() == Some(title))
+    }
+
+    /// Whether a window titled `title` is open beside the main one.
+    pub fn has_window(&self, title: &str) -> bool {
+        Self::side_window(title).is_some()
+    }
+
+    /// Every widget drawn in the window titled `title`.
+    #[track_caller]
+    fn drawn_in(&self, title: &str) -> Vec<gtk::Widget> {
+        let window = Self::side_window(title)
+            .unwrap_or_else(|| panic!("no window titled {title:?} is open"));
+        let mut found = Vec::new();
+        walk(window.upcast_ref(), &mut found);
+        found
+    }
+
+    /// Every text the window titled `title` shows: its labels, and the
+    /// lines of any text it shows as a page.
+    #[track_caller]
+    pub fn texts_in(&self, title: &str) -> Vec<String> {
+        texts_of(&self.drawn_in(title))
+    }
+
+    /// Fail unless the window titled `title` shows every one of
+    /// `texts`.
+    #[track_caller]
+    pub fn expect_shown_in(&self, title: &str, texts: &[&str]) {
+        let shown = self.texts_in(title);
+        for text in texts {
+            assert!(
+                shown.iter().any(|shown| shown == text),
+                "expected {text:?} in {title:?}, which shows {shown:#?}"
+            );
+        }
+    }
+
+    /// Press the button showing `text` in the window titled `title`.
+    #[track_caller]
+    pub fn press_in(&self, title: &str, text: &str) {
+        let drawn = self.drawn_in(title);
+        let button = drawn
             .iter()
-            .filter_map(|widget| widget.downcast_ref::<gtk::Label>())
-            .map(|label| label.text().to_string())
-            .filter(|text| !text.is_empty())
-            .collect()
+            .filter_map(|widget| widget.downcast_ref::<gtk::Button>())
+            .find(|button| button.label().as_deref() == Some(text))
+            .unwrap_or_else(|| {
+                panic!(
+                    "no button says {text:?} in {title:?}, which shows {:#?}",
+                    texts_of(&drawn)
+                )
+            });
+        button.emit_clicked();
+        self.settle();
+    }
+
+    /// Close the window titled `title`, as its close button would.
+    #[track_caller]
+    pub fn close_window(&self, title: &str) {
+        Self::side_window(title)
+            .unwrap_or_else(|| panic!("no window titled {title:?} is open"))
+            .close();
+        self.settle();
+    }
+
+    /// Press the button on the toast, which says `label`. A toast
+    /// stays within reach under a dialog's shade.
+    #[track_caller]
+    pub fn press_toast(&self, label: &str) {
+        let drawn = self.drawn();
+        let button = drawn
+            .iter()
+            .filter(|widget| widget.css_name() == "toast")
+            .flat_map(|toast| {
+                let mut inside = Vec::new();
+                walk(toast, &mut inside);
+                inside
+            })
+            .filter_map(|widget| widget.downcast::<gtk::Button>().ok())
+            .find(|button| button.label().as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("no toast offers {label:?}"));
+        button.emit_clicked();
+        self.settle();
     }
 
     /// Fail unless the window shows every one of `texts`.
@@ -350,25 +435,56 @@ impl Driver {
     /// `gtk-shots`, for a person to look at.
     #[track_caller]
     pub fn capture(&self, name: &str) {
-        let window = self.window();
-        let snapshot = gtk::Snapshot::new();
-        gtk::WidgetPaintable::new(Some(window)).snapshot(
-            &snapshot,
-            f64::from(window.width()),
-            f64::from(window.height()),
-        );
-        let node = snapshot.to_node().expect("the window drew something");
-        let renderer = window.renderer().expect("a shown window has a renderer");
-        let texture = renderer.render_texture(&node, None);
-
-        let shots = std::env::var_os("CARGO_TARGET_DIR")
-            .map_or_else(|| PathBuf::from("target"), PathBuf::from)
-            .join("gtk-shots");
-        std::fs::create_dir_all(&shots).expect("the shots directory can be made");
-        texture
-            .save_to_png(shots.join(format!("{name}.png")))
-            .expect("the picture can be written");
+        picture(self.window().upcast_ref(), name);
     }
+
+    /// Picture the window titled `title` as `name`.png.
+    #[track_caller]
+    pub fn capture_window(&self, title: &str, name: &str) {
+        let window = Self::side_window(title)
+            .unwrap_or_else(|| panic!("no window titled {title:?} is open"));
+        picture(&window, name);
+    }
+}
+
+/// Write a picture of `window` as `name`.png under the build
+/// directory's `gtk-shots`.
+#[track_caller]
+fn picture(window: &gtk::Window, name: &str) {
+    let snapshot = gtk::Snapshot::new();
+    gtk::WidgetPaintable::new(Some(window)).snapshot(
+        &snapshot,
+        f64::from(window.width()),
+        f64::from(window.height()),
+    );
+    let node = snapshot.to_node().expect("the window drew something");
+    let renderer = window.renderer().expect("a shown window has a renderer");
+    let texture = renderer.render_texture(&node, None);
+
+    let shots = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| PathBuf::from("target"), PathBuf::from)
+        .join("gtk-shots");
+    std::fs::create_dir_all(&shots).expect("the shots directory can be made");
+    texture
+        .save_to_png(shots.join(format!("{name}.png")))
+        .expect("the picture can be written");
+}
+
+/// The texts among `widgets`: what their labels say, and the lines of
+/// any text shown as a page.
+fn texts_of(widgets: &[gtk::Widget]) -> Vec<String> {
+    let mut texts = Vec::new();
+    for widget in widgets {
+        if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            texts.push(label.text().to_string());
+        } else if let Some(page) = widget.downcast_ref::<gtk::TextView>() {
+            let buffer = page.buffer();
+            let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+            texts.extend(text.lines().map(str::to_owned));
+        }
+    }
+    texts.retain(|text| !text.is_empty());
+    texts
 }
 
 /// `widget` and everything drawn inside it, outermost first.

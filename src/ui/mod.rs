@@ -210,6 +210,16 @@ pub fn cap_colors(cap: Cap) -> (Background, Color, Color) {
     }
 }
 
+/// The color of the dot beside something being followed.
+pub fn health_color(health: crate::app::log::Health) -> Color {
+    use crate::app::log::Health;
+    match health {
+        Health::Waiting => theme::muted(),
+        Health::Good => theme::success(),
+        Health::Stopped => oklch(0.62, 0.19, 25.0),
+    }
+}
+
 /// A miniature keycap for naming a key inline: in the layer bar and in
 /// the key editor's title and summary.
 pub fn keycap_chip(label: impl Into<String>, cap: Cap) -> Element<'static, Message> {

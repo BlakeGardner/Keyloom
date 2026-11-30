@@ -14,7 +14,7 @@ use crate::app::Message;
 use crate::app::window_list::WindowListView;
 use crate::apps::{self, Window};
 use crate::ui::keyboard_view::rule;
-use crate::ui::theme::{ghost_button, muted, oklch, success, white};
+use crate::ui::theme::{ghost_button, muted, oklch, white};
 use crate::ui::{eyebrow, hspace, mono, txt, txt_semibold};
 
 /// The window's title.
@@ -62,16 +62,8 @@ const TOOLBAR_HEIGHT: f32 = 50.0;
 
 /// Whether the list is up to date, and copying it.
 fn toolbar(view: &WindowListView) -> Element<'_, Message> {
-    let (dot_color, label) = match &view.list {
-        None => (muted(), "Asking for the open windows…".to_owned()),
-        Some(apps::WindowList { windows: Ok(_), .. }) => (
-            success(),
-            format!("Updating every {} seconds", apps::REFRESH.as_secs()),
-        ),
-        Some(apps::WindowList {
-            windows: Err(_), ..
-        }) => (oklch(0.62, 0.19, 25.0), "Not listed".to_owned()),
-    };
+    let (health, label) = view.status();
+    let dot_color = crate::ui::health_color(health);
     let dot = container(widget::Space::new().width(7.0).height(7.0)).class(
         ctheme::Container::custom(move |_| container::Style {
             background: Some(dot_color.into()),
@@ -109,14 +101,7 @@ fn toolbar(view: &WindowListView) -> Element<'_, Message> {
 
 /// Where the rows come from, and which column remapping matches on.
 fn source(view: &WindowListView) -> Element<'_, Message> {
-    let command = view
-        .list
-        .as_ref()
-        .and_then(|list| list.binary.as_ref())
-        .map_or_else(
-            || "xremap --list-windows".to_owned(),
-            |binary| format!("{} --list-windows", binary.display()),
-        );
+    let command = view.command();
     container(
         widget::column::with_capacity(2)
             .spacing(4)
@@ -135,13 +120,7 @@ fn source(view: &WindowListView) -> Element<'_, Message> {
 
 /// Why no windows are listed, when xremap could not list them.
 fn banner(view: &WindowListView) -> Option<Element<'_, Message>> {
-    let Some(apps::WindowList {
-        windows: Err(error),
-        ..
-    }) = &view.list
-    else {
-        return None;
-    };
+    let error = view.error()?;
     let card = widget::column::with_capacity(3)
         .spacing(4)
         .width(Length::Fill)
@@ -151,7 +130,7 @@ fn banner(view: &WindowListView) -> Option<Element<'_, Message>> {
             oklch(0.93, 0.01, 152.0),
         ))
         .push(
-            widget::text(error.as_str())
+            widget::text(error)
                 .font(cosmic::iced::Font::MONOSPACE)
                 .size(12.0)
                 .class(ctheme::Text::Color(oklch(0.85, 0.01, 152.0))),
@@ -191,14 +170,7 @@ const TITLE_WIDTH: Length = Length::FillPortion(1);
 fn rows(view: &WindowListView) -> Element<'_, Message> {
     let windows = view.windows();
     if windows.is_empty() {
-        let text = match &view.list {
-            None => "Asking for the open windows…",
-            Some(apps::WindowList { windows: Ok(_), .. }) => "The desktop reports no windows.",
-            // The banner says why.
-            Some(apps::WindowList {
-                windows: Err(_), ..
-            }) => "",
-        };
+        let text = view.standing_in();
         return container(txt(text, 13.0, muted()))
             .width(Length::Fill)
             .height(Length::Fill)

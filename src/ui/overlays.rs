@@ -521,16 +521,7 @@ pub fn remaps_dialog(app: &App) -> Element<'_, Message> {
                 .on_press(Message::CloseRemaps),
         );
 
-    let description = txt(
-        format!(
-            "{} · {} mapping{} in this profile. Select a remap to edit it, or remove it here.",
-            app.profile_name(),
-            maps.len(),
-            if maps.len() == 1 { "" } else { "s" }
-        ),
-        14.0,
-        muted(),
-    );
+    let description = txt(app.remaps_description(), 14.0, muted());
 
     // Keys no deck draws (media, brightness, Mission Control) are
     // reached by pressing them.
@@ -561,19 +552,13 @@ pub fn remaps_dialog(app: &App) -> Element<'_, Message> {
             muted(),
         ));
     }
-    for (index, (code, mapping)) in maps.iter().enumerate() {
-        if crate::model::key(code).is_none() {
-            continue;
-        }
-        let mut full_to = if mapping.normal {
-            format!("{} · normal here", app.key_name(code))
-        } else {
-            mapping.tap.clone().unwrap_or_else(|| app.key_name(code))
-        };
-        if let Some(hold) = &mapping.hold {
-            full_to.push_str(&format!(" · When held: {hold}"));
-        }
-        let scope = app.scope_label(mapping);
+    for remap in app.remap_rows() {
+        let crate::app::RemapRow {
+            index,
+            key,
+            becomes: full_to,
+            scope,
+        } = remap;
 
         rows = rows.push(
             widget::row::with_capacity(2)
@@ -587,7 +572,7 @@ pub fn remaps_dialog(app: &App) -> Element<'_, Message> {
                                 widget::row::with_capacity(3)
                                     .spacing(12)
                                     .align_y(Alignment::Center)
-                                    .push(mono(app.key_name(code), 13.0, fg()))
+                                    .push(mono(key, 13.0, fg()))
                                     .push(txt("→", 13.0, muted()))
                                     .push(txt_semibold(full_to, 14.0, fg())),
                             )
@@ -745,16 +730,7 @@ pub fn choose_key_dialog() -> Element<'static, Message> {
 
 /// Confirm removal while keeping the remaps list open underneath.
 pub fn remove_mapping_dialog(app: &App) -> Element<'_, Message> {
-    let entry = app
-        .confirm_remove_mapping
-        .and_then(|index| app.maps().get(index));
-    let name = entry.map_or_else(|| "this key".to_owned(), |(code, _)| app.key_name(code));
-    let scope = entry
-        .map(|(_, mapping)| mapping)
-        .filter(|mapping| !mapping.is_general())
-        .map_or_else(String::new, |mapping| {
-            format!(" for {}", app.scope_label(mapping))
-        });
+    let (name, body) = app.remove_mapping_prompt();
     let buttons = widget::row::with_capacity(3)
         .spacing(10)
         .push(crate::ui::hspace())
@@ -774,15 +750,12 @@ pub fn remove_mapping_dialog(app: &App) -> Element<'_, Message> {
         widget::column::with_capacity(4)
             .spacing(16)
             .push(eyebrow("Remove remap"))
-            .push(txt_semibold(format!("Remove remap for {name}?"), 24.0, fg()))
-            .push(txt(
-                format!(
-                    "This removes the remap{scope} from {} and restores the key's behavior there. You can undo right after removing.",
-                    app.profile_name()
-                ),
-                15.0,
-                muted(),
+            .push(txt_semibold(
+                format!("Remove remap for {name}?"),
+                24.0,
+                fg(),
             ))
+            .push(txt(body, 15.0, muted()))
             .push(buttons)
             .into(),
     );
@@ -1214,14 +1187,7 @@ pub fn reset_mappings_dialog(app: &App) -> Element<'_, Message> {
             .spacing(16)
             .push(eyebrow("Reset mappings"))
             .push(txt_semibold("Reset all mappings?", 24.0, fg()))
-            .push(txt(
-                format!(
-                    "This removes all mappings, layers, applications, and shortcuts from {} and restores the keys' original behavior.",
-                    app.profile_name()
-                ),
-                15.0,
-                muted(),
-            ))
+            .push(txt(app.reset_mappings_body(), 15.0, muted()))
             .push(buttons)
             .into(),
     );
@@ -1257,11 +1223,7 @@ pub fn replace_edits_dialog() -> Element<'static, Message> {
             .spacing(16)
             .push(eyebrow("Remap file"))
             .push(txt_semibold("Replace keyloom.yml?", 24.0, fg()))
-            .push(txt(
-                "keyloom.yml has changes that Keyloom didn't make. Making this change rewrites the file from your remaps here, so they will be lost. Keyloom can keep a copy of the file beside it first.",
-                15.0,
-                muted(),
-            ))
+            .push(txt(crate::app::REPLACE_EDITS_BODY, 15.0, muted()))
             .push(buttons)
             .into(),
     );

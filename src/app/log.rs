@@ -46,7 +46,111 @@ pub struct LogWindow {
     copies: u64,
 }
 
+/// How something being followed is doing, for the color of its dot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Health {
+    /// Nothing has come of it yet.
+    Waiting,
+    Good,
+    Stopped,
+}
+
+/// What stands above the entries: what is in the way of following the
+/// log, or what journalctl said about itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Banner {
+    /// What went wrong, when something did; without it the banner only
+    /// repeats journalctl's notices.
+    pub title: Option<&'static str>,
+    /// Whether journalctl's notices ([`LogWindow::notices`]) are shown.
+    pub notices: bool,
+    /// What to say under them: each line, and whether it is fine print.
+    pub lines: Vec<(String, bool)>,
+}
+
 impl LogWindow {
+    /// Whether the log is being followed, in a word or two.
+    pub fn status(&self) -> (Health, &'static str) {
+        match self.reading {
+            Reading::Starting => (Health::Waiting, "Reading the log…"),
+            Reading::Following => (Health::Good, "Following live"),
+            Reading::Ended(_) => (Health::Stopped, "Stopped"),
+        }
+    }
+
+    /// What stands above the entries, if anything does. With a title,
+    /// it comes with the offer to try again.
+    pub fn banner(&self) -> Option<Banner> {
+        let plain = |text: String| vec![(text, false)];
+        match &self.reading {
+            Reading::Ended(End::Missing) => Some(Banner {
+                title: Some("The log can't be read"),
+                notices: false,
+                lines: plain(
+                    "Keyloom reads the log with journalctl, which isn't installed on this system."
+                        .to_owned(),
+                ),
+            }),
+            Reading::Ended(End::NotStarted(reason)) => Some(Banner {
+                title: Some("The log can't be read"),
+                notices: false,
+                lines: plain(format!("journalctl could not be started: {reason}")),
+            }),
+            Reading::Ended(End::Exited(code)) => {
+                let mut lines = Vec::with_capacity(2);
+                if self.notices.is_empty() {
+                    lines.push((
+                        match code {
+                            Some(code) => format!("journalctl stopped with status {code}."),
+                            None => "journalctl was stopped.".to_owned(),
+                        },
+                        false,
+                    ));
+                }
+                lines.push((
+                    format!(
+                        "Where the journal is kept only in memory, reading it usually takes \
+                         membership in the systemd-journal group. In a terminal: {}",
+                        journal::terminal_command()
+                    ),
+                    true,
+                ));
+                Some(Banner {
+                    title: Some("The log stopped updating"),
+                    notices: !self.notices.is_empty(),
+                    lines,
+                })
+            }
+            Reading::Starting | Reading::Following if !self.notices.is_empty() => Some(Banner {
+                title: None,
+                notices: true,
+                lines: Vec::new(),
+            }),
+            Reading::Starting | Reading::Following => None,
+        }
+    }
+
+    /// What the list says with nothing to draw: a title, which may be
+    /// empty (the banner then says why), and a line under it.
+    pub fn standing_in(&self) -> (&'static str, Option<&'static str>) {
+        match self.reading {
+            Reading::Starting => ("Reading the log…", None),
+            Reading::Ended(_) => ("", None),
+            Reading::Following => (
+                "Nothing logged yet",
+                Some("Lines appear here as the remapping service writes them."),
+            ),
+        }
+    }
+
+    /// What says older entries were left out.
+    pub fn earlier_note() -> String {
+        format!(
+            "Older entries are left out here; {} shows them all.",
+            journal::terminal_command()
+        )
+    }
+
     /// What has been read and is kept, oldest first.
     pub fn entries(&self) -> &VecDeque<Entry> {
         &self.entries
