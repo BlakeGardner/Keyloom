@@ -1,0 +1,37 @@
+# A throwaway spike: one Keyloom screen (the keyboard deck and a remap
+# editor) on GTK 4, libadwaita, and Relm4, to judge a port. It is a
+# package of its own, outside the Keyloom build, with its own lockfile.
+#
+# Building needs the GTK headers: on Debian and Ubuntu,
+# `sudo apt install libgtk-4-dev libadwaita-1-dev`.
+[package]
+name = "keyloom-gtk-spike"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace]
+
+[lib]
+# The modules borrowed from Keyloom carry unit tests that lean on the
+# rest of that crate; Keyloom's own test run covers them.
+test = false
+doctest = false
+
+[[bin]]
+name = "keyloom-gtk-spike"
+path = "src/main.rs"
+test = false
+
+# The interface tests need one thread and a display of their own, so
+# they bring their own `main` (see tests/ui.rs).
+[[test]]
+name = "ui"
+harness = false
+
+[dependencies]
+evdev = "0.13"
+# gnome_46 is GTK 4.14 and libadwaita 1.5, what Ubuntu 24.04 ships.
+relm4 = { version = "0.11", features = ["libadwaita", "gnome_46"] }
+serde = { version = "1", features = ["derive"] }

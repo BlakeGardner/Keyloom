@@ -1,0 +1,25 @@
+# Everything the spike needs to build and to run its interface tests,
+# so none of it has to be installed on the machine: the GTK and
+# libadwaita headers, a Wayland compositor that draws to no screen
+# (weston's headless backend), and the icons and font libadwaita draws with. The Rust
+# toolchain is not in the image; in-container.sh mounts the host's.
+#
+# BASE is the distribution to build on: the default is the newest, and
+# `SPIKE_BASE=docker.io/library/ubuntu:24.04 ./in-container.sh ...`
+# checks the oldest release Keyloom is packaged for. FONTS is the
+# package holding the interface font there.
+ARG BASE=docker.io/library/debian:sid
+FROM ${BASE}
+ARG FONTS=fonts-adwaita
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        adwaita-icon-theme \
+        build-essential \
+        ca-certificates \
+        ${FONTS} \
+        libadwaita-1-dev \
+        libgtk-4-dev \
+        pkg-config \
+        weston \
+    && rm -rf /var/lib/apt/lists/*
