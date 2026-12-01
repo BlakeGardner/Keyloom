@@ -1,5 +1,5 @@
 //! The remapping service's log: the systemd journal's entries for
-//! Keyloom's unit, followed live for the log window (`ui::log`).
+//! Keyloom's unit, followed live for the log window.
 //!
 //! journalctl does the reading, as it does for `systemctl status` and
 //! for a terminal. journald has no D-Bus request for reading the

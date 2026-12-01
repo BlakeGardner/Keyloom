@@ -2,10 +2,9 @@
 //!
 //! Nothing here names a toolkit: [`App`] holds the state, [`App::update`]
 //! changes it and says what else a message asks for ([`Effects`]), and
-//! [`Shell`] is the libcosmic application that draws it and does what
-//! is asked.
+//! the interface (`adwaita`) draws it and does what is asked.
 //!
-//! The interface follows the design export in `design/`. Profiles with
+//! Profiles with
 //! their mappings and layers persist in a [`Store`], and every
 //! change regenerates the xremap configuration written to the user's
 //! config directory and restarts the xremap user service (debounced)
@@ -40,13 +39,9 @@ use crate::zoom;
 pub mod effect;
 pub mod log;
 pub mod setup_view;
-#[cfg(feature = "cosmic")]
-mod shell;
 pub mod window_list;
 
 pub use effect::{Effect, Effects, NameField, SideWindow, WindowAction};
-#[cfg(feature = "cosmic")]
-pub use shell::run;
 
 /// The window's size at launch, in logical pixels: room for the 100%
 /// deck at its natural size, like a purpose-built tool.
@@ -97,7 +92,6 @@ pub struct TesterReadout {
 
 /// A question asked before something is deleted or replaced: what it
 /// says, and the message each answer sends.
-#[cfg(feature = "gtk")]
 #[derive(Clone, Debug)]
 pub struct Confirmation {
     pub heading: String,
@@ -489,7 +483,6 @@ pub enum Message {
     /// Switch between the ANSI and ISO assemblies.
     SetVariant(bool),
     OpenRemaps,
-    CloseRemaps,
     /// Show and edit one of the profile's layers on the deck, or
     /// (`None`) the normal keys.
     SetLayer(Option<String>),
@@ -702,12 +695,6 @@ pub enum Message {
     LogCopyShown(u64),
     /// Read the log afresh after following it stopped.
     LogRetry,
-    /// The log window's header: moving, maximizing, minimizing, and
-    /// closing the window.
-    LogDrag,
-    LogMaximize,
-    LogMinimize,
-    LogClose,
     /// The log's window closed.
     LogClosed,
     /// Open the window list's window (or bring it to the front).
@@ -718,12 +705,6 @@ pub enum Message {
     WindowListCopy,
     /// A copy's acknowledgment has been shown long enough.
     WindowListCopyShown(u64),
-    /// The window list's header: moving, maximizing, minimizing, and
-    /// closing the window.
-    WindowListDrag,
-    WindowListMaximize,
-    WindowListMinimize,
-    WindowListClose,
     /// The window list's window closed.
     WindowListClosed,
     /// Draw the deck one level larger or smaller, or fitted to the
@@ -732,9 +713,6 @@ pub enum Message {
     Zoom(zoom::Step),
     /// The main window's new size.
     WindowResized(WindowSize),
-    /// A press inside a popup that no control took; nothing to do, but
-    /// taking it keeps the popup open (`ui::popover_panel`).
-    PopupPressed,
     Monitor(monitor::Event),
 }
 
@@ -1940,7 +1918,6 @@ impl App {
 
     /// The question being asked before something is deleted or
     /// replaced, if one is: the topmost, when more than one is open.
-    #[cfg(feature = "gtk")]
     pub fn confirmation(&self) -> Option<Confirmation> {
         // Above the dialogs a change can come from, which may still be
         // open behind it.
@@ -2074,8 +2051,7 @@ impl App {
     }
 
     /// The scale the deck is drawn at: its zoom, in the room the window
-    /// leaves it. (The libcosmic view measures that room itself.)
-    #[cfg(feature = "gtk")]
+    /// leaves it.
     pub fn deck_scale(&self) -> f32 {
         let (natural_width, _) = model::deck_size(&self.deck);
         self.zoom
@@ -2149,7 +2125,6 @@ impl App {
     /// How long a closing sheet still has to go, for an interface that
     /// does not draw the closing frame by frame: [`Message::SheetAnimate`]
     /// after that long clears it.
-    #[cfg(feature = "gtk")]
     pub fn sheet_closes_in(&self) -> Option<Duration> {
         self.sheet_closing
             .map(|_| SHEET_ANIMATION.mul_f32(self.sheet_progress()))
@@ -3846,7 +3821,7 @@ impl App {
 
     /// Take in a message: change the state, and say what else it asks
     /// for. Nothing here touches the toolkit: whatever draws the
-    /// interface does what is asked ([`Shell`]).
+    /// interface does what is asked.
     #[allow(clippy::too_many_lines)]
     pub fn update(&mut self, message: Message) -> Effects {
         match message {
@@ -3984,10 +3959,6 @@ impl App {
                 if self.view == View::Keyboard {
                     self.remaps_open = true;
                 }
-            }
-            Message::CloseRemaps => {
-                self.remaps_open = false;
-                self.confirm_remove_mapping = None;
             }
             Message::SetLayer(layer) => {
                 if self.view == View::Keyboard {
@@ -4812,26 +4783,6 @@ impl App {
                     log.retry();
                 }
             }
-            Message::LogDrag => {
-                if self.log.is_some() {
-                    return Effect::Window(SideWindow::Log, WindowAction::Drag).into();
-                }
-            }
-            Message::LogMaximize => {
-                if self.log.is_some() {
-                    return Effect::Window(SideWindow::Log, WindowAction::ToggleMaximize).into();
-                }
-            }
-            Message::LogMinimize => {
-                if self.log.is_some() {
-                    return Effect::Window(SideWindow::Log, WindowAction::Minimize).into();
-                }
-            }
-            Message::LogClose => {
-                if self.log.is_some() {
-                    return Effect::Window(SideWindow::Log, WindowAction::Close).into();
-                }
-            }
             // Closing the window ends following its log.
             Message::LogClosed => self.log = None,
             Message::OpenWindowList => return self.open_window_list(),
@@ -4857,27 +4808,6 @@ impl App {
                     view.copy_shown(copy);
                 }
             }
-            Message::WindowListDrag => {
-                if self.window_list.is_some() {
-                    return Effect::Window(SideWindow::WindowList, WindowAction::Drag).into();
-                }
-            }
-            Message::WindowListMaximize => {
-                if self.window_list.is_some() {
-                    return Effect::Window(SideWindow::WindowList, WindowAction::ToggleMaximize)
-                        .into();
-                }
-            }
-            Message::WindowListMinimize => {
-                if self.window_list.is_some() {
-                    return Effect::Window(SideWindow::WindowList, WindowAction::Minimize).into();
-                }
-            }
-            Message::WindowListClose => {
-                if self.window_list.is_some() {
-                    return Effect::Window(SideWindow::WindowList, WindowAction::Close).into();
-                }
-            }
             // Closing the window stops asking xremap.
             Message::WindowListClosed => self.window_list = None,
             Message::Zoom(step) => {
@@ -4888,7 +4818,6 @@ impl App {
                 }
             }
             Message::WindowResized(size) => self.window = size,
-            Message::PopupPressed => {}
             Message::Monitor(event) => match event {
                 monitor::Event::Started(devices) => {
                     self.devices = devices;
@@ -5052,17 +4981,13 @@ fn opens_setup_on_launch(state: SetupState) -> bool {
     state == SetupState::NotStarted
 }
 
-#[cfg(all(test, feature = "cosmic"))]
-mod e2e;
 #[cfg(test)]
 pub mod fixtures;
-#[cfg(all(test, feature = "cosmic"))]
-mod screenshots;
-#[cfg(all(test, feature = "cosmic"))]
+#[cfg(test)]
 mod staging;
 
 // The tests start from the application as the shell hands it over.
-#[cfg(all(test, feature = "cosmic"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -5193,7 +5118,7 @@ mod tests {
         );
         let _ = app.update(Message::MenuReset);
         assert_eq!(app.confirm_reset_mappings.as_deref(), Some("laptop"));
-        assert!(app.dialog().is_some());
+        assert!(app.confirmation().is_some());
         assert!(app.popover.is_none());
         assert_eq!(app.profile_maps, before);
         assert_eq!(app.apply_seq, apply_seq, "request does not apply changes");
@@ -5337,7 +5262,7 @@ mod tests {
         let _ = app.update(Message::SelectKey("KeyA"));
         let _ = app.update(Message::PickAction("Escape".to_owned()));
         assert!(app.confirm_replace_edits);
-        assert!(app.dialog().is_some());
+        assert!(app.confirmation().is_some());
         assert!(app.mapping("KeyA").is_some());
         assert_eq!(app.apply_seq, apply_seq);
 
@@ -5770,7 +5695,6 @@ mod tests {
         assert!(app.confirm_remove_mapping.is_none());
         assert!(app.remaps_open);
         assert!(app.maps().is_empty());
-        assert!(app.dialog().is_some());
         let _ = app.update(Message::Undo);
         assert!(app.mapping("CapsLock").is_some());
     }
@@ -5778,7 +5702,6 @@ mod tests {
     #[test]
     fn leaving_remaps_clears_pending_removal() {
         for message in [
-            Message::CloseRemaps,
             Message::SelectKey("KeyA"),
             Message::SetView(View::Tester),
             Message::SetView(View::Shortcuts),
@@ -6385,7 +6308,7 @@ mod tests {
     #[test]
     fn saved_layouts_restore_on_new_event_nodes_without_changing_profile_storage() {
         let dir = std::env::temp_dir().join(format!("keyloom-layouts-test-{}", std::process::id()));
-        let store: Box<dyn Store> = Box::new(crate::cosmic_store::CosmicStore::at(dir.clone()));
+        let store: Box<dyn Store> = Box::new(crate::file_store::FileStore::at(dir.clone()));
         let mut original = app();
         let snapshot = KeyloomConfig::snapshot(
             &original.profile_state(),
@@ -6931,7 +6854,6 @@ mod tests {
         assert!(setup.facts.is_none());
         assert!(app.popover.is_none());
         assert!(app.selected.is_none(), "the editor sheet gives way");
-        assert!(app.dialog().is_some());
 
         let _ = app.update(Message::SetupProbed(fresh_facts()));
         let setup = app.setup.as_ref().unwrap();
@@ -6946,7 +6868,6 @@ mod tests {
         ] {
             let _ = app.update(Message::SetupPage(page));
             assert_eq!(app.setup.as_ref().unwrap().page, page);
-            assert!(app.dialog().is_some());
         }
 
         // Rechecking runs the probe once at a time.
@@ -7846,8 +7767,7 @@ mod tests {
         assert_eq!(app.switching, None);
 
         // Nothing else starts remapping again: not leaving the tester,
-        // not moving between views. (Closing the window asks nothing
-        // either: see `shell::tests`.)
+        // not moving between views.
         for view in [View::Keyboard, View::Shortcuts, View::Tester] {
             let _ = app.update(Message::SetView(view));
             assert_eq!(
@@ -8857,7 +8777,6 @@ mod tests {
         let _ = app.update(Message::ChooseKey);
         assert!(app.choosing_key);
         assert!(!app.remaps_open, "the listening dialog takes over");
-        assert!(app.dialog().is_some());
         // Modifiers are skipped while listening; Escape cancels.
         app.phys_press(&device, evdev::KeyCode::KEY_LEFTSHIFT.0);
         assert!(app.choosing_key);

@@ -1,7 +1,6 @@
 //! The application picker: a dialog listing the applications open
 //! right now, named exactly as remapping sees them, then the installed
-//! ones, with a way to type a name for anything else. It is
-//! `ui::overlays::picker_dialog` in libadwaita's terms.
+//! ones, with a way to type a name for anything else.
 
 use relm4::ComponentSender;
 use relm4::adw::{self, prelude::*};

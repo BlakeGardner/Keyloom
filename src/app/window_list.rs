@@ -1,6 +1,6 @@
 //! The window list while its window is open: xremap's latest answer
 //! about the open windows ([`crate::apps::watch_windows`]). Drawing it
-//! is `ui::windows`'s.
+//! is the interface's (`adwaita::side`).
 
 use super::log::Health;
 use crate::apps::{self, Window};

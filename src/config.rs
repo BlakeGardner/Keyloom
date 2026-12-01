@@ -1,4 +1,4 @@
-//! Keyloom's persistent configuration model, stored via cosmic-config.
+//! Keyloom's persistent configuration model, kept in a [`Store`].
 //!
 //! This internal model — not the generated xremap YAML — is the source
 //! of truth for profiles and their mappings. It is saved under
@@ -97,7 +97,7 @@ pub type StoreError = Box<dyn std::error::Error>;
 /// The application reads it once, as it starts, and afterwards only
 /// writes: everything after a change to the profiles, or one display
 /// choice on its own, which rewrites nothing else. It names no
-/// storage: [`crate::cosmic_store::CosmicStore`] is the one there is.
+/// storage: [`crate::file_store::FileStore`] is the one there is.
 pub trait Store {
     /// Everything stored, with defaults for whatever is missing (a
     /// fresh install has nothing stored at all).

@@ -1,7 +1,6 @@
 //! The tester's panels above the deck: the last key heard, the
 //! modifiers held, and what the key becomes, with a notice when
-//! remapping is holding the keyboard. It is `ui::tester` in
-//! libadwaita's terms; the words are the application's
+//! remapping is holding the keyboard. The words are the application's
 //! ([`App::tester_readout`]).
 
 use relm4::adw::{self, prelude::*};

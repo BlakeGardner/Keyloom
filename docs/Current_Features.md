@@ -6,7 +6,7 @@ planned but not built, and [Technical Backlog](Technical_Backlog.md) tracks
 engineering work without a user-facing feature of its own.
 
 Profiles with their key mappings, layers, application scopes, and shortcut
-groups are persisted via cosmic-config and translated into an xremap
+groups are saved in Keyloom's settings file and translated into an xremap
 configuration file at `~/.config/xremap/keyloom.yml` on every change (see
 "Persistence and generated configuration" below). Keyloom applies changes
 by restarting the `xremap.service` systemd user unit automatically;
@@ -16,7 +16,8 @@ first-run setup installs that unit and walks through the input permissions
 
 ## Application shell
 
-- Native Rust + libcosmic application; runs on Wayland and X11.
+- Native Rust application built with GTK 4 and libadwaita; runs on
+  Wayland and X11.
 - Menu launcher and application icon assets live in `data/` and must be
   installed alongside the binary for desktop integration. How the packages
   install them is described in
@@ -40,11 +41,12 @@ first-run setup installs that unit and walks through the input permissions
 - The project website, <https://keyloom.net>, is the static page under
   `site/`, published by GitHub Pages from the `Website` workflow on every
   push to `main` that touches it. It has no build step.
-- Follows the desktop's light/dark preference: directly on COSMIC, and
-  through the XDG settings portal on other desktops (GNOME, KDE, and any
-  compositor with a portal backend), updating live when it changes.
-- On COSMIC the interface adopts the user's accent color from COSMIC
-  Settings; on other desktops Keyloom uses its own green accent.
+- Follows the desktop's light/dark preference through the XDG settings
+  portal (GNOME, KDE, COSMIC, and any compositor with a portal backend),
+  updating live when it changes.
+- Uses the desktop's own colors. Where the desktop reports an accent
+  color and libadwaita 1.6 or newer is installed, the interface adopts
+  it; otherwise it uses libadwaita's default blue.
 - Header with brand, profile switcher, view tabs (Keyboard / Tester /
   Shortcuts), remapping status, and access to setup and About. The
   remapping log, the window list, resetting all mappings, and removing
@@ -364,8 +366,12 @@ commitment. What an approach would have to solve is noted in
 
 - Profiles with their mappings, layers, application scopes, and shortcut
   groups (plus the active profile, and the name and ids of each keyboard
-  a remap is limited to) are stored via cosmic-config under
-  `~/.config/cosmic/io.github.blakegardner.Keyloom/` and restored on launch;
+  a remap is limited to) are stored in `~/.config/keyloom/settings.json`
+  and restored on launch. Settings saved by releases up to 0.5.0, which
+  kept them under `~/.config/cosmic/io.github.blakegardner.Keyloom/`,
+  are not read: profiles made with those releases do not carry over.
+  A settings file that cannot be read is set aside as
+  `settings.unreadable.json`, and Keyloom starts as a fresh install;
   a fresh install seeds the Default profile and the starter profiles, which
   persist like any other from then on. Profiles saved before layers,
   application scopes, or stored shortcut groups existed load with none, and

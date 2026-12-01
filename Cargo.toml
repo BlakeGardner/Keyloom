@@ -6,33 +6,28 @@ license = "GPL-3.0-only"
 repository = "https://github.com/BlakeGardner/Keyloom"
 
 [features]
-default = ["cosmic"]
-# The interface drawn with libcosmic (src/app/shell.rs, src/ui). It is
-# the only interface so far; without it the build is the application's
-# logic alone, which is how that logic is kept free of any toolkit.
-cosmic = ["dep:libcosmic", "dep:cosmic-launch"]
-# The interface drawn with GTK 4 and libadwaita (src/adwaita), which is
-# to replace the libcosmic one and takes its place when both are
-# enabled. Building it needs the GTK and libadwaita headers:
-# scripts/gtk/in-container.sh has them.
+default = ["gtk"]
+# The interface, drawn with GTK 4 and libadwaita (src/adwaita). Without
+# it the build is the application's logic alone, which is how that
+# logic is kept free of any toolkit. Building it needs the GTK and
+# libadwaita headers: scripts/gtk/in-container.sh has them.
 gtk = ["dep:relm4"]
 
 [dependencies]
 evdev = "0.13"
-# Streams and channels for the watchers (src/monitor.rs and friends);
-# already in libcosmic's tree.
+# Streams and channels for the watchers (src/monitor.rs and friends).
 futures = "0.3"
-# Local times for the remapping log (src/journal.rs); libcosmic builds
-# it already.
+# Local times for the remapping log (src/journal.rs).
 jiff = "0.2"
 serde = { version = "1", features = ["derive"] }
-# journalctl's JSON output (src/journal.rs); already in libcosmic's tree.
+# journalctl's JSON output (src/journal.rs) and the settings file
+# (src/file_store.rs).
 serde_json = "1"
 sha2 = "0.11"
 tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "sync", "time"] }
 ureq = "3"
-# The D-Bus client libcosmic already builds on; Keyloom talks to
-# systemd's user manager with it (src/systemd.rs).
+# The D-Bus client Keyloom talks to systemd's user manager with
+# (src/systemd.rs).
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
@@ -43,35 +38,3 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 version = "0.11"
 optional = true
 features = ["libadwaita", "gnome_46"]
-
-[dependencies.libcosmic]
-git = "https://github.com/pop-os/libcosmic.git"
-optional = true
-default-features = false
-features = [
-    "a11y",
-    "dbus-config",
-    "desktop",
-    "multi-window",
-    "tokio",
-    "wayland",
-    "wgpu",
-    "winit",
-    "xdg-portal",
-]
-
-# The detached spawn that opens links (src/app/shell.rs). libcosmic builds this
-# crate for its desktop helpers but no longer re-exports it; the lockfile
-# keeps both at one commit.
-[dependencies.cosmic-launch]
-git = "https://github.com/pop-os/libcosmic.git"
-optional = true
-default-features = false
-features = ["tokio"]
-
-[dev-dependencies]
-# iced's headless test harness, from the iced bundled with libcosmic so
-# the two agree on every widget type; the lockfile keeps both at one
-# commit (src/app/e2e.rs).
-iced_test = { git = "https://github.com/pop-os/libcosmic.git" }
-png = "0.18"

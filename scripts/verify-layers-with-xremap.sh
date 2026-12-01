@@ -28,7 +28,7 @@ if [ ! -d "$src" ]; then
 fi
 
 mkdir -p "$src/src/tests/keyloom"
-KEYLOOM_HARNESS_DIR="$src/src/tests/keyloom" cargo test --locked \
+KEYLOOM_HARNESS_DIR="$src/src/tests/keyloom" cargo test --locked --no-default-features \
     --manifest-path "$root/Cargo.toml" \
     xremap::tests::dump_documents_for_the_xremap_harness -- --ignored --exact
 cp "$root/scripts/xremap-harness/tests_keyloom.rs" "$src/src/tests/"

@@ -1,6 +1,5 @@
 //! The header bar: the profile picker, the Keyboard / Tester /
-//! Shortcuts switcher, the remapping status, and the main menu. It is
-//! `ui::header` and its two popups in libadwaita's terms.
+//! Shortcuts switcher, the remapping status, and the main menu.
 
 use relm4::ComponentSender;
 use relm4::adw;

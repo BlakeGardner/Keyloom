@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the tests of the GTK interface on a display that draws to no
+# Run the tests, the interface's among them, on a display that draws to no
 # screen: weston's headless backend, started here and stopped again.
 # The tests refuse to run on any other display, so they can never open
 # a window on the desktop of whoever runs them.
@@ -39,4 +39,4 @@ export GDK_BACKEND=wayland
 export GSK_RENDERER=cairo
 export KEYLOOM_GTK_TEST_DISPLAY="$display"
 
-cargo test --locked --no-default-features --features gtk -- "$@"
+cargo test --locked -- "$@"

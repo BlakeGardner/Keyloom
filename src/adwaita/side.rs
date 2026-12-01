@@ -1,7 +1,6 @@
 //! The two windows beside the main one: the remapping log, followed
-//! live, and the list of open windows as remapping sees them. They are
-//! `ui::log` and `ui::windows` in libadwaita's terms; what they hold is
-//! the application's ([`crate::app::log`], [`crate::app::window_list`]).
+//! live, and the list of open windows as remapping sees them. What they
+//! hold is the application's ([`crate::app::log`], [`crate::app::window_list`]).
 
 use std::cell::Cell;
 use std::rc::Rc;

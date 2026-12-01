@@ -1,5 +1,5 @@
 //! Keyloom drawn with GTK 4 and libadwaita: the window system's side
-//! of [`App`], as `app::shell` is for libcosmic.
+//! of [`App`].
 //!
 //! [`App`] holds the state and decides what a message changes. This
 //! hosts it in a Relm4 component: messages go to [`App::update`], what
@@ -167,6 +167,7 @@ pub enum Runs {
     /// It is dropped unrun, as a test needs: that work acts on the
     /// machine, and a test must leave the machine as it found it. The
     /// test delivers the outcome itself.
+    #[cfg(test)]
     Dropped,
 }
 
@@ -355,6 +356,7 @@ impl Shell {
             match effect {
                 Effect::Run(future) => match self.runs {
                     Runs::Performed => sender.oneshot_command(future),
+                    #[cfg(test)]
                     Runs::Dropped => drop(future),
                 },
                 Effect::Copy(text) => root.clipboard().set_text(&text),
@@ -391,14 +393,10 @@ impl Shell {
                         SideWindow::Log => self.log.as_ref().map(side::LogView::window),
                         SideWindow::WindowList => self.windows.as_ref().map(side::ListView::window),
                     };
-                    match (window, action) {
-                        (Some(window), WindowAction::Focus | WindowAction::Open) => {
-                            window.present();
-                        }
-                        (Some(window), WindowAction::Close) => window.close(),
-                        // The windows have GTK's own header bars, which
-                        // move, maximize, and minimize them unasked.
-                        _ => {}
+                    // Opening a window that is open brings it forward.
+                    let (WindowAction::Focus | WindowAction::Open) = action;
+                    if let Some(window) = window {
+                        window.present();
                     }
                 }
             }

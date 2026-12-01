@@ -21,18 +21,13 @@ pub enum SideWindow {
     WindowList,
 }
 
-/// Something to do with a [`SideWindow`]. All but `Open` do nothing
-/// when the window is not open.
+/// Something to do with a [`SideWindow`]. `Focus` does nothing when
+/// the window is not open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowAction {
     Open,
     /// Bring it to the front.
     Focus,
-    Close,
-    /// Start moving it with the pointer.
-    Drag,
-    ToggleMaximize,
-    Minimize,
 }
 
 /// A field the interface can put the cursor in: where one of these is

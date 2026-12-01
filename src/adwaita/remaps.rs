@@ -1,6 +1,5 @@
 //! The remaps list: every mapping in the profile in use, in a dialog
-//! of its own instead of crowding the window. It is
-//! `ui::overlays::remaps_dialog` in libadwaita's terms.
+//! of its own instead of crowding the window.
 
 use relm4::ComponentSender;
 use relm4::adw::{self, prelude::*};
@@ -153,7 +152,6 @@ mod tests {
     use relm4::gtk;
 
     use super::super::testing::Driver;
-    use super::*;
 
     /// The window with Caps Lock remapped to Escape and its editor
     /// closed again.

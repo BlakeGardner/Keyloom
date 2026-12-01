@@ -100,7 +100,6 @@ pub struct FileStore {
 impl FileStore {
     /// The store for this user, or `None` (having said why) when there
     /// is no home directory to keep it in.
-    #[cfg(feature = "gtk")]
     pub fn open() -> Option<Self> {
         let Some(home) = crate::xremap::config_home() else {
             eprintln!("keyloom: settings store unavailable: no home directory");

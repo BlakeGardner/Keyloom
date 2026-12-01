@@ -201,7 +201,7 @@ guess for that scope.
 ## Saved identity
 
 Overrides are stored in the `keyboard_layouts` entry of Keyloom's
-cosmic-config settings. They use bus, vendor, and product identifiers plus
+settings file. They use bus, vendor, and product identifiers plus
 the first available discriminator:
 
 1. the device's unique identifier (such as a serial number),

@@ -55,22 +55,6 @@ pub fn found(managed: bool, version: Option<&str>, desktops: Option<Vec<Desktop>
     }
 }
 
-/// A unit somebody else wrote, running or not, loading Keyloom's
-/// config or their own.
-pub fn foreign(reads_config: bool, active: bool) -> UnitCheck {
-    let config = if reads_config {
-        CONFIG
-    } else {
-        "/home/blake/.config/xremap/config.yml"
-    };
-    UnitCheck::Foreign {
-        exec_start: format!("/usr/bin/xremap --watch {config}"),
-        reads_config,
-        active,
-        path: Some(PathBuf::from(UNIT_PATH)),
-    }
-}
-
 /// Everything setup has to do on a system with nothing: xremap missing,
 /// no access, no service.
 pub fn fresh_system() -> Facts {
@@ -82,82 +66,6 @@ pub fn fresh_system() -> Facts {
         };
         f.unit = UnitCheck::Missing;
     })
-}
-
-/// Systems that more than one test starts from, each [`ready`] but for
-/// one thing.
-pub mod systems {
-    use super::*;
-
-    pub fn xremap_missing() -> Facts {
-        facts(|f| f.xremap = XremapCheck::Missing)
-    }
-
-    pub fn xremap_outdated() -> Facts {
-        facts(|f| f.xremap = found(true, Some("0.15.10"), Some(vec![Desktop::Cosmic])))
-    }
-
-    pub fn not_member() -> Facts {
-        facts(|f| f.group = GroupCheck::NotMember)
-    }
-
-    pub fn uinput_missing() -> Facts {
-        facts(|f| {
-            f.uinput = UinputCheck::Missing {
-                rule_installed: false,
-            }
-        })
-    }
-
-    pub fn service_missing() -> Facts {
-        facts(|f| f.unit = UnitCheck::Missing)
-    }
-
-    pub fn service_stale() -> Facts {
-        facts(|f| f.unit = UnitCheck::Stale { active: true })
-    }
-
-    pub fn service_foreign_kept() -> Facts {
-        facts(|f| f.unit = foreign(false, true))
-    }
-
-    pub fn service_foreign_stopped() -> Facts {
-        facts(|f| f.unit = foreign(true, false))
-    }
-
-    /// Everything done except the login that makes access effective.
-    pub fn waiting_for_login() -> Facts {
-        facts(|f| {
-            f.group = GroupCheck::NeedsLogin;
-            f.uinput = UinputCheck::NotWritable {
-                rule_installed: true,
-            };
-            f.unit = UnitCheck::Keyloom {
-                active: false,
-                enabled: true,
-            };
-        })
-    }
-
-    /// A home folder with a space in its name, and a unit of the user's
-    /// own with a long command line: what the details have to wrap.
-    pub fn long_paths() -> Facts {
-        facts(|f| {
-            f.config = Some(PathBuf::from("/home/Jo Doe/.config/xremap/keyloom.yml"));
-            f.unit = UnitCheck::Foreign {
-                exec_start: "/opt/xremap/bin/xremap --watch=config --device 'Keychron K2' \
-                             --device 'ZSA Moonlander Mark I' --mouse \
-                             /home/Jo Doe/.config/xremap/base.yml \
-                             /home/Jo Doe/.config/xremap/work.yml"
-                    .to_owned(),
-                reads_config: false,
-                active: true,
-                path: Some(PathBuf::from(
-                    "/home/Jo Doe/.config/systemd/user/xremap.service",
-                )),
-            };
-        })
-    }
 }
 
 /// A system where setup installed everything itself, for a user it

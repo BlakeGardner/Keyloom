@@ -1,7 +1,6 @@
 //! Driving the GTK interface in tests, the way a user would: find a
 //! control by the text it shows, press it, and read what the window
-//! shows afterwards. It is what `app::e2e` is to the libcosmic
-//! interface.
+//! shows afterwards.
 //!
 //! GTK needs a display even to lay a window out, so these tests only
 //! run where one that draws to no screen has been set up for them

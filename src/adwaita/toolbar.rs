@@ -1,8 +1,7 @@
 //! What sits between the header and the deck: which keyboard remaps
 //! apply to and how the deck is drawn, the layers and applications of
 //! the profile, and, while one of those is shown, the bar that names it
-//! and says what to do. It is `ui::keyboard_view`'s toolbar and bars
-//! in libadwaita's terms.
+//! and says what to do.
 
 use relm4::ComponentSender;
 use relm4::gtk::{self, prelude::*};

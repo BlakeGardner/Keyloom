@@ -18,21 +18,9 @@ ExclusiveArch:  x86_64 aarch64
 BuildRequires:  desktop-file-utils
 BuildRequires:  gcc
 BuildRequires:  keyloom-rust-toolchain >= 1.93
-BuildRequires:  pkgconfig(xkbcommon)
-# Not used directly: libxkbcommon-devel needs pkgconfig(libxml-2.0), and
-# when a Fedora release offers it from two packages (Rawhide has a compat
-# libxml2_2.13-devel next to libxml2-devel) the Open Build Service refuses
-# to choose one; naming the regular package settles it.
-BuildRequires:  libxml2-devel
+BuildRequires:  pkgconfig(gtk4) >= 4.14
+BuildRequires:  pkgconfig(libadwaita-1) >= 1.5
 Requires:       systemd
-# Loaded at run time rather than linked: the Wayland client libraries and
-# the EGL and Vulkan loaders the renderer picks from.
-Recommends:     libwayland-client
-Recommends:     libwayland-cursor
-Recommends:     libwayland-egl
-Recommends:     mesa-libEGL
-Recommends:     vulkan-loader
-Recommends:     mesa-vulkan-drivers
 
 %description
 Keyloom puts your keyboard front and center: click a key and choose what

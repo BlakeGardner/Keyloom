@@ -1,6 +1,5 @@
 //! The shortcuts view: the profile's shortcut groups, in sections per
-//! application scope, and the dialog that records a shortcut. It is
-//! `ui::shortcuts` in libadwaita's terms.
+//! application scope, and the dialog that records a shortcut.
 
 use relm4::ComponentSender;
 use relm4::adw::{self, prelude::*};

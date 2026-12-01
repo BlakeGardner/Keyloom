@@ -1,9 +1,7 @@
 //! First-run setup and its undoing, as dialogs: a welcome page, one
 //! page per system step, and a summary; and what Keyloom installed and
-//! will take out again. They are `ui::overlays`' setup and removal
-//! dialogs in libadwaita's terms. What the pages say, and what their
-//! buttons do, is worked out in [`crate::app::setup_view`] for both
-//! interfaces; this lays it out.
+//! will take out again. What the pages say, and what their buttons do,
+//! is worked out in [`crate::app::setup_view`]; this lays it out.
 
 use relm4::ComponentSender;
 use relm4::adw::{self, prelude::*};

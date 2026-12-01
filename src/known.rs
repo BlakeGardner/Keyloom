@@ -13,7 +13,7 @@
 //!
 //! Adding a model is adding a row to [`KNOWN_KEYBOARDS`] and the same
 //! row to `docs/Supported_Keyboards.md`; a new shape needs a deck of its
-//! own in `ui::model` and a form factor in `keyboard`.
+//! own in `model` and a form factor in `keyboard`.
 
 use std::fmt;
 use std::fs;

@@ -1,5 +1,5 @@
 //! The key editor: a dialog over the deck for picking what the
-//! selected key should do. It is `ui::editor` in libadwaita's terms: a
+//! selected key should do: a
 //! search field, the actions by category, and, under "Advanced
 //! options", what the key does when held or with modifiers.
 //!

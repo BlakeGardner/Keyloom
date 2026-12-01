@@ -1,7 +1,7 @@
 # Maintainer: Blake Gardner <blakerg@gmail.com>
 # Arch recipe for the keyloom package: builds the latest release from its
-# GitHub tag, with every crate pinned by the tag's Cargo.lock (libcosmic
-# comes from its pinned git revision). This file lives in the repository
+# GitHub tag, with every crate pinned by the tag's Cargo.lock. This file
+# lives in the repository
 # until AUR registration reopens; it is what would be published there.
 # After each release, the release workflow proposes the new pkgver and
 # sha256sums as a pull request. See packaging/README.md.
@@ -13,16 +13,11 @@ pkgdesc="Visual keyboard customization for Linux"
 arch=('x86_64' 'aarch64')
 url="https://github.com/BlakeGardner/Keyloom"
 license=('GPL-3.0-only')
-depends=('gcc-libs' 'glibc' 'hicolor-icon-theme' 'libxkbcommon' 'systemd')
+depends=('gcc-libs' 'glibc' 'gtk4' 'hicolor-icon-theme' 'libadwaita' 'systemd')
 makedepends=('cargo')
 checkdepends=('desktop-file-utils')
-# Loaded at run time rather than linked: the Wayland client libraries and
-# the EGL and Vulkan loaders the renderer picks from, and pkexec for the
-# guided input-permission setup.
-optdepends=('polkit: let first-run setup ask for administrator access'
-            'wayland: run on Wayland sessions'
-            'libglvnd: render through EGL'
-            'vulkan-icd-loader: render through Vulkan, with a Vulkan driver')
+# pkexec, for the guided input-permission setup.
+optdepends=('polkit: let first-run setup ask for administrator access')
 # makepkg's -flto=auto turns the C files ring compiles into GCC bitcode
 # objects, which the lld linker Rust uses cannot read (undefined
 # ring_core_* symbols); Cargo manages its own optimization either way.

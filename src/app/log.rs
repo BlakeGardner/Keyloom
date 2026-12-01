@@ -1,6 +1,6 @@
 //! The remapping log while its window is open: what has been read of
 //! the service's journal ([`crate::journal`]) and where reading it
-//! stands. Drawing it is `ui::log`'s.
+//! stands. Drawing it is the interface's (`adwaita::side`).
 
 use std::collections::VecDeque;
 

@@ -131,10 +131,10 @@ that key.
 3. Update the "Recognised keyboards" section of `Form_Factor_Detection.md`
    if the way keyboards are identified changed, and `Current_Features.md`
    if users gain a capability.
-4. Check the decks with `cargo test` (geometry, identities, no overlap)
-   and picture them with the screenshot tests
-   (`cargo test --locked screenshots::decks -- --ignored`, which writes
-   PNGs under `target/setup-shots/decks/`). With the keyboard attached,
-   `cargo test --locked list_connected_keyboards -- --ignored --nocapture`
+4. Check the decks with `cargo test --no-default-features --locked`
+   (geometry, identities, no overlap) and look at them in the app,
+   choosing the keyboard's form factor from the Size picker. With the
+   keyboard attached,
+   `cargo test --no-default-features --locked list_connected_keyboards -- --ignored --nocapture`
    prints what Keyloom makes of every keyboard on the machine: the model
    it recognised, the variant it read, and the driver's settings.

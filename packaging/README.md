@@ -44,7 +44,7 @@ for each Fedora release under
 
 ## One source tarball, two recipes, one Rust toolchain
 
-libcosmic and its dependencies need Rust 1.93 or newer. Debian 13 ships
+Keyloom is built with Rust 1.93 or newer. Debian 13 ships
 1.85, Ubuntu 24.04 backports stop at 1.91, and a Fedora release repository
 carries whatever Rust was current when that release shipped; OBS builds
 have no network access, so the build service cannot use `rustup`. The
@@ -158,8 +158,7 @@ rpmbuild --define "_sourcedir $PWD" --define "_topdir $PWD/rpmbuild" -bb keyloom
 
 `packaging/arch/PKGBUILD` builds a *release* from source the way an AUR
 package would: it downloads the tag's tarball from GitHub and
-`cargo fetch --locked` resolves the crates its `Cargo.lock` pins,
-including libcosmic's git revision. Arch's own `rust` package is always
+`cargo fetch --locked` resolves the crates its `Cargo.lock` pins. Arch's own `rust` package is always
 current, so the keyloom-rust-toolchain package plays no part. The AUR is
 where the recipe should end up once new-account registration reopens
 there (see [Technical_Backlog.md](../docs/Technical_Backlog.md)); until
