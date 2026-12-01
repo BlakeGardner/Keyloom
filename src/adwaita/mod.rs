@@ -31,6 +31,7 @@ mod toolbar;
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Duration;
@@ -42,8 +43,9 @@ use relm4::gtk::{self, gdk, gio, glib};
 use relm4::prelude::*;
 
 use crate::app::{
-    App, Effect, Effects, Host, Message, Popover, Side, SideWindow, View, WINDOW_SIZE,
-    WindowAction, WindowSize, log_stream, monitor_stream, service_stream, window_list_stream,
+    App, Effect, Effects, Host, MIN_WINDOW_SIZE, Message, Popover, Side, SideWindow, View,
+    WINDOW_SIZE, WindowAction, WindowSize, log_stream, monitor_stream, service_stream,
+    window_list_stream,
 };
 use crate::apps;
 use crate::config::{APP_ID, Store};
@@ -80,12 +82,13 @@ fn host() -> Host {
 }
 
 /// Installed applications, from the desktop entries the menus show.
-///
-/// A desktop entry's `StartupWMClass`, which names the windows of
-/// applications that run through XWayland, is not read here: GTK
-/// reaches it only through a platform library this build does not
-/// take on. Such an application can still be picked while it is open.
 fn installed_apps() -> Vec<apps::KnownApp> {
+    // Where desktop entries are kept, the user's own first: an entry
+    // there replaces the system's of the same name.
+    let entries: Vec<PathBuf> = std::iter::once(glib::user_data_dir())
+        .chain(glib::system_data_dirs())
+        .map(|dir| dir.join("applications"))
+        .collect();
     gio::AppInfo::all()
         .into_iter()
         .filter(gio::prelude::AppInfoExt::should_show)
@@ -103,9 +106,9 @@ fn installed_apps() -> Vec<apps::KnownApp> {
             });
             Some(apps::KnownApp {
                 app: AppRef {
-                    id,
                     name: info.display_name().into(),
-                    aliases: Vec::new(),
+                    aliases: startup_wm_class(&entries, &id).into_iter().collect(),
+                    id,
                 },
                 icon,
                 open: false,
@@ -113,6 +116,24 @@ fn installed_apps() -> Vec<apps::KnownApp> {
             })
         })
         .collect()
+}
+
+/// A desktop entry's `StartupWMClass`: the name of the windows of an
+/// application that runs through XWayland, which need not be the
+/// entry's own. None when the entry has none, or repeats its name.
+///
+/// The entry is read from the first of `dirs` that has it. GTK itself
+/// reaches the key only through a platform library this build does
+/// not take on.
+fn startup_wm_class(dirs: &[PathBuf], id: &str) -> Option<String> {
+    let file = dirs
+        .iter()
+        .map(|dir| dir.join(format!("{id}.desktop")))
+        .find(|file| file.is_file())?;
+    let entry = glib::KeyFile::new();
+    entry.load_from_file(file, glib::KeyFileFlags::NONE).ok()?;
+    let class = entry.string("Desktop Entry", "StartupWMClass").ok()?;
+    (!class.is_empty() && class != id).then(|| class.into())
 }
 
 /// Hand `url` to the default browser.
@@ -824,6 +845,8 @@ impl Component for Shell {
             set_title: Some("Keyloom"),
             // Whole pixels, a little over a thousand: the casts are exact.
             set_default_size: (WINDOW_SIZE.width as i32, WINDOW_SIZE.height as i32),
+            // Below this the toolbar and the deck no longer fit.
+            set_size_request: (MIN_WINDOW_SIZE.width as i32, MIN_WINDOW_SIZE.height as i32),
             connect_default_width_notify => Input::Resized,
             connect_default_height_notify => Input::Resized,
 
@@ -1097,6 +1120,52 @@ mod tests {
         assert_eq!(zoom_key(gdk::Key::minus), Some(Step::Out));
         assert_eq!(zoom_key(gdk::Key::_0), Some(Step::Reset));
         assert_eq!(zoom_key(gdk::Key::a), None);
+    }
+
+    #[test]
+    fn an_entrys_window_class_is_read_from_the_first_place_that_has_it() {
+        let dir = crate::testing::TempDir::new("gtk-wm-class");
+        let (user, system) = (dir.path().join("user"), dir.path().join("system"));
+        for place in [&user, &system] {
+            std::fs::create_dir_all(place).unwrap();
+        }
+        let entry = |class: &str| format!("[Desktop Entry]\nName=Editor\nStartupWMClass={class}\n");
+        std::fs::write(system.join("org.example.Editor.desktop"), entry("editor")).unwrap();
+        std::fs::write(
+            system.join("org.example.Same.desktop"),
+            entry("org.example.Same"),
+        )
+        .unwrap();
+        std::fs::write(
+            system.join("org.example.Plain.desktop"),
+            "[Desktop Entry]\nName=Plain\n",
+        )
+        .unwrap();
+        let dirs = [user.clone(), system];
+
+        assert_eq!(
+            startup_wm_class(&dirs, "org.example.Editor").as_deref(),
+            Some("editor")
+        );
+        assert_eq!(startup_wm_class(&dirs, "org.example.Same"), None);
+        assert_eq!(startup_wm_class(&dirs, "org.example.Plain"), None);
+        assert_eq!(startup_wm_class(&dirs, "org.example.Missing"), None);
+
+        // The user's own entry replaces the system's.
+        std::fs::write(user.join("org.example.Editor.desktop"), entry("Editor-X11")).unwrap();
+        assert_eq!(
+            startup_wm_class(&dirs, "org.example.Editor").as_deref(),
+            Some("Editor-X11")
+        );
+    }
+
+    #[gtk::test]
+    fn the_window_cannot_be_made_smaller_than_its_layout() {
+        let driver = driver();
+
+        // Whole pixels: the casts are exact.
+        let least = (MIN_WINDOW_SIZE.width as i32, MIN_WINDOW_SIZE.height as i32);
+        assert_eq!(driver.window().size_request(), least);
     }
 
     #[gtk::test]

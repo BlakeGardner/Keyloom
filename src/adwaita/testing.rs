@@ -108,7 +108,7 @@ impl Driver {
         driver
     }
 
-    fn window(&self) -> &adw::ApplicationWindow {
+    pub fn window(&self) -> &adw::ApplicationWindow {
         self.shell.widget()
     }
 
