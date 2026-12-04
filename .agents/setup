@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Prepares a fresh Amp orb to build, lint, and test Keyloom. Mirrors the
+# install steps in .github/workflows/ci.yml. Safe to rerun: every step
+# skips work whose result is already present.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+step() {
+	local name=$1 start=$SECONDS
+	shift
+	echo "==> $name"
+	"$@"
+	echo "<== $name ($((SECONDS - start))s)"
+}
+
+# Kept in step with XREMAP_VERSION in .github/workflows/ci.yml.
+XREMAP_VERSION=0.15.14
+
+apt_packages() {
+	# libxkbcommon-dev for the build; Open Sans is the interface font the
+	# interface tests and screenshots render with.
+	local wanted=(libxkbcommon-dev fonts-open-sans pkg-config build-essential unzip)
+	local missing=()
+	for pkg in "${wanted[@]}"; do
+		dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'install ok installed' || missing+=("$pkg")
+	done
+	if ((${#missing[@]})); then
+		sudo apt-get update -qq
+		sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}"
+	fi
+}
+
+rust_toolchain() {
+	if [ ! -x "$HOME/.cargo/bin/rustup" ]; then
+		curl --proto '=https' --tlsv1.2 -sSf --compressed https://sh.rustup.rs |
+			sh -s -- -y --no-modify-path --profile minimal --default-toolchain stable \
+				--component clippy,rustfmt
+	fi
+	# Keep the restored toolchain current, like CI's stable toolchain.
+	"$HOME/.cargo/bin/rustup" toolchain install stable --profile minimal \
+		--component clippy,rustfmt --no-self-update
+}
+
+shell_profile() {
+	local marker="# Keyloom Rust toolchain and local tools"
+	if ! grep -Fqx "$marker" "$HOME/.bash_profile" 2>/dev/null; then
+		cat >>"$HOME/.bash_profile" <<'EOF'
+
+# Keyloom Rust toolchain and local tools
+case ":$PATH:" in *":$HOME/.cargo/bin:"*) ;; *) export PATH="$HOME/.cargo/bin:$PATH" ;; esac
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
+EOF
+	fi
+}
+
+pinned_xremap() {
+	# The ignored config-validation test runs this binary with
+	# --validate-config; it never opens an input device.
+	local bin="$HOME/.local/bin/xremap"
+	if [ -x "$bin" ] && "$bin" --version 2>/dev/null | grep -q "$XREMAP_VERSION"; then
+		return
+	fi
+	local tmp
+	tmp=$(mktemp -d)
+	curl -sSfL --compressed -o "$tmp/xremap.zip" \
+		"https://github.com/xremap/xremap/releases/download/v${XREMAP_VERSION}/xremap-linux-x86_64-full.zip"
+	mkdir -p "$HOME/.local/bin"
+	unzip -o -q "$tmp/xremap.zip" -d "$tmp"
+	install -m 755 "$tmp/xremap" "$bin"
+	rm -rf "$tmp"
+}
+
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+
+step "System packages" apt_packages
+step "Rust toolchain" rust_toolchain
+step "Shell profile" shell_profile
+step "Pinned xremap" pinned_xremap
+step "Fetch crates" cargo fetch --locked
+# Warm target/ for the commands AGENTS.md asks agents to run.
+step "Build tests" cargo test --locked --no-run
+# Without -D warnings: a lint new in this stable release should not fail
+# setup; the cached check is the same either way.
+step "Clippy" cargo clippy --all-targets --all-features --locked
