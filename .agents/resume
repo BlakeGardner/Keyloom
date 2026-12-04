@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Keyloom needs no services or credentials in an orb; confirm the
+# toolchain from .agents/setup is still in place.
+set -euo pipefail
+
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo --version >/dev/null
