@@ -4,7 +4,7 @@ Keyloom is a Rust desktop application built with libcosmic. Follow the
 existing code patterns and keep changes focused on the requested work.
 
 Before writing, reviewing, or refactoring Rust code, invoke the `rust-skills`
-skill (when available) and follow its guidance.
+skill and follow its guidance.
 
 ## Guiding principles
 
