@@ -1,7 +1,7 @@
 //! Translation layer from Keyloom's internal mapping model to a valid
 //! xremap configuration file.
 //!
-//! The rule model in [`crate::ui::model`] is the source of truth; the
+//! The rule model in [`crate::model`] is the source of truth; the
 //! YAML written to the user's config directory is generated output.
 //! Generation is deterministic: identical mappings always produce
 //! byte-identical YAML, with sources sorted by their xremap key name.
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use evdev::KeyCode;
 
-use crate::ui::model::{
+use crate::model::{
     self, AppScope, Chord, Group, Keyboards, Layer, Mapping, Maps, ModifierSide, SavedKeyboard,
 };
 
@@ -884,8 +884,8 @@ mod tests {
     use std::str::FromStr;
 
     use super::*;
+    use crate::model::{AppRef, LayerKey, Rule};
     use crate::testing::TempDir;
-    use crate::ui::model::{AppRef, LayerKey, Rule};
 
     fn map(
         code: &str,

@@ -13,13 +13,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use cosmic::desktop::{self, fde};
-use cosmic::iced::futures::{Stream, stream};
+use futures::{Stream, stream};
 use tokio::process::Command;
 
 use crate::config::APP_ID;
+use crate::model::AppRef;
 use crate::setup;
-use crate::ui::model::AppRef;
 
 /// An application's icon, as its desktop entry names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,11 +69,11 @@ pub struct WindowList {
 /// How often the window list asks again.
 pub const REFRESH: Duration = Duration::from_secs(5);
 
-/// Everything the picker offers: installed applications, marked open
-/// where a window of theirs is up, plus open windows of applications
-/// without a desktop entry.
-pub async fn catalog() -> Catalog {
-    let installed = installed();
+/// Everything the picker offers: the `installed` applications (the
+/// desktop entries the menus show, as whatever hosts the application
+/// reads them), marked open where a window of theirs is up, plus open
+/// windows of applications without a desktop entry.
+pub async fn catalog(installed: Vec<KnownApp>) -> Catalog {
     match list_windows().await.windows {
         Ok(windows) => Catalog {
             apps: merge(installed, &applications(&windows)),
@@ -85,36 +84,6 @@ pub async fn catalog() -> Catalog {
             windows_error: Some(error),
         },
     }
-}
-
-/// Installed applications, from the desktop entries the menus show.
-fn installed() -> Vec<KnownApp> {
-    let locales = fde::get_languages_from_env();
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
-    desktop::load_applications(&locales, false, desktop.as_deref())
-        .map(|entry| {
-            // A desktop entry's StartupWMClass names the windows of
-            // applications that run through XWayland.
-            let aliases = entry
-                .wm_class
-                .filter(|class| !class.is_empty() && class != &entry.id)
-                .into_iter()
-                .collect();
-            KnownApp {
-                app: AppRef {
-                    id: entry.id,
-                    name: entry.name,
-                    aliases,
-                },
-                icon: Some(match entry.icon {
-                    fde::IconSource::Name(name) => Icon::Name(name),
-                    fde::IconSource::Path(path) => Icon::Path(path),
-                }),
-                open: false,
-                title: None,
-            }
-        })
-        .collect()
 }
 
 /// The window list now, then again every [`REFRESH`], for as long as

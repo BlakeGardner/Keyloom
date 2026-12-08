@@ -1,5 +1,5 @@
 //! The remapping service's log: the systemd journal's entries for
-//! Keyloom's unit, followed live for the log window (`ui::log`).
+//! Keyloom's unit, followed live for the log window.
 //!
 //! journalctl does the reading, as it does for `systemctl status` and
 //! for a terminal. journald has no D-Bus request for reading the
@@ -16,8 +16,8 @@ use std::pin::pin;
 use std::process::Stdio;
 use std::time::Duration;
 
-use cosmic::iced::futures::channel::mpsc;
-use cosmic::iced::futures::{SinkExt, Stream, StreamExt, stream};
+use futures::channel::mpsc;
+use futures::{SinkExt, Stream, StreamExt, stream};
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
@@ -262,7 +262,7 @@ fn follow_command(
     program: &'static str,
     arguments: Vec<String>,
 ) -> impl Stream<Item = Event> + Send {
-    cosmic::iced::stream::channel(16, move |output| {
+    crate::stream::channel(16, move |output| {
         let mut command = Command::new(program);
         command
             .args(arguments)

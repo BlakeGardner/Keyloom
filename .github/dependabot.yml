@@ -9,8 +9,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Keep crates.io dependencies current (git dependencies such as libcosmic
-  # are ignored by Dependabot automatically).
+  # Keep crates.io dependencies current.
   - package-ecosystem: cargo
     directory: /
     schedule:

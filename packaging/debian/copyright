@@ -7,11 +7,6 @@ Files: *
 Copyright: 2026 Blake Gardner
 License: GPL-3.0-only
 
-Files: data/icons/cosmic/*.svg
-Copyright: 2022 System76
-License: CC-BY-SA-4.0
-Comment: Unmodified from https://github.com/pop-os/cosmic-icons
-
 Files: vendor/*
 Copyright: The authors of the respective crates
 License: various

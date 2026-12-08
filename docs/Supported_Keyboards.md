@@ -125,16 +125,16 @@ that key.
    product id (the kernel's `drivers/hid/hid-ids.h` lists Apple's), the
    marketing name with the model number, the deck (an index into
    `keyboard::FORM_FACTORS`), and the details its deck needs. A new shape
-   needs a deck builder in `src/ui/model.rs` and a form factor in
+   needs a deck builder in `src/model.rs` and a form factor in
    `src/keyboard.rs`; a new family needs a variant of `known::Details`.
 2. Add the same row to the table above, saying how it was verified.
 3. Update the "Recognised keyboards" section of `Form_Factor_Detection.md`
    if the way keyboards are identified changed, and `Current_Features.md`
    if users gain a capability.
-4. Check the decks with `cargo test` (geometry, identities, no overlap)
-   and picture them with the screenshot tests
-   (`cargo test --locked screenshots::decks -- --ignored`, which writes
-   PNGs under `target/setup-shots/decks/`). With the keyboard attached,
-   `cargo test --locked list_connected_keyboards -- --ignored --nocapture`
+4. Check the decks with `cargo test --no-default-features --locked`
+   (geometry, identities, no overlap) and look at them in the app,
+   choosing the keyboard's form factor from the Size picker. With the
+   keyboard attached,
+   `cargo test --no-default-features --locked list_connected_keyboards -- --ignored --nocapture`
    prints what Keyloom makes of every keyboard on the machine: the model
    it recognised, the variant it read, and the driver's settings.

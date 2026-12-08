@@ -1,38 +1,31 @@
 # Setup wizard test matrix
 
 Every state first-run setup can show, with an identifier to name a test
-after. The wizard (`src/ui/overlays.rs`, `src/setup.rs`) renders each
-page from one value, `setup::Facts`, plus a few fields of the open
-wizard (`app::Setup`), so a test stages a state by building those
-directly. Nothing is read from or written to the machine the tests
-run on: no group is joined, no file lands in `/etc`, nothing is asked
-of systemd, and CI needs nothing beyond the Rust toolchain.
+after. What a page says and offers is worked out from one value,
+`setup::Facts`, plus a few fields of the open wizard (`app::Setup`), in
+`src/app/setup_view.rs`; `src/adwaita/setup.rs` draws it. A test stages
+a state by building those values directly. Nothing is read from or
+written to the machine the tests run on: no group is joined, no file
+lands in `/etc`, and nothing is asked of systemd.
 
 Three kinds of test use this list:
 
-- **Interface tests** (`src/app/e2e.rs`): stage a state, build the
-  window the way the runtime composes it, and drive it with `iced_test`:
-  widgets are found by the text they show and clicked, and the messages
-  they emit go through `update` as at runtime. Every row of a step's
-  table is checked for its status, title, and main button, for what its
-  details say, and for what pressing the button does; the storyboards
-  are driven by clicks with an assertion at every frame. These run in
-  the ordinary `cargo test`, so a regression fails the build. They
-  render with iced's software backend, chosen by `ICED_TEST_BACKEND` in
-  `.cargo/config.toml`. A failure's message lists every text on the
-  window; the failing test also leaves a picture of the window as it
-  was under `target/setup-shots/failures/`, which CI uploads with the
-  failed run. Prose with a link in it is rich text, which cannot be
-  found by its content, so a note that carries a link is only pictured.
-- **Screenshots** (`src/app/screenshots.rs`): the same rows and flows,
-  rendered with the software renderer and written as PNGs to
-  `target/setup-shots/<section>/<ID>-<slug>.png` for review (storyboards
-  under `storyboard/<ID>/<frame>-<slug>.png`). Never a pixel assertion;
-  a person, or CI's artifact upload, looks at them for what an assertion
-  cannot judge: wrapping, contrast, the look of a page. Ignored by
-  default: `cargo test --locked screenshots -- --ignored`, or one
-  section such as `screenshots::service`. Each section keeps one
-  renderer for its captures, which take a few seconds each.
+- **Page descriptions** (`src/app/setup_view.rs`): for every system
+  setup can find, that a page offers exactly the fix setup would run,
+  says how to do it by hand when Keyloom cannot, and that the summary
+  resumes where the user can act. These name no toolkit and run with
+  `cargo test --no-default-features`.
+- **Interface tests** (`src/adwaita/setup.rs`): open the wizard in the
+  real window, on a display that draws to no screen, and drive it by
+  the text its controls show; what a press sends goes through `update`
+  as at runtime. They cover the flows (opening from the menu, a step
+  and its fix, a fix that fails, the details, the summary and going
+  back to a step, leaving, and undoing setup), not every row below: a
+  test for each row is in the
+  [Technical Backlog](Technical_Backlog.md). They write pictures of
+  the window to `target/gtk/<distribution>/gtk-shots/` for a person to
+  look at; never a pixel assertion. Run them with
+  `scripts/gtk/in-container.sh scripts/gtk/test.sh`.
 - **Behavior** (`src/setup.rs`, `src/removal.rs`, `src/app.rs` tests): what a
   fix or a removal does to
   files and the service, against a temporary directory and a recorded
@@ -165,19 +158,19 @@ All are asserted on in the interface tests and captured under `removal/`.
 | R6 | `error: Cancelled` | "Couldn't finish removing: authorization was cancelled…", details stay closed, removal still offered |
 | R7 | `error: NoPolkit`, the user's own files already removed | only what needs the administrator is left; details open on their own with the commands, no password note |
 | R8 | Window at its minimum size, everything showing | the content scrolls; all four buttons stay in view |
-| R9 | Light theme | screenshot only |
+| R9 | Light theme | looked at, not asserted |
 
 ## Cross-cutting
 
 | ID | Variation | Why it matters |
 | --- | --- | --- |
 | C1 | X11 session (`session.x11`) | the details name the session and leave out GNOME's extension note; the unit is the same, its wait picks the X server's socket at start; captured as XA3 |
-| C2 | Light theme | contrast of status colors and the modal backdrop; screenshots only |
-| C3 | Window at its minimum size | pages taller than the window scroll; footer buttons must stay reachable, which the interface tests press at this size |
+| C2 | Light theme | contrast of status colors and the modal backdrop; looked at, not asserted |
+| C3 | Window at its minimum size | pages taller than the window scroll; footer buttons must stay reachable |
 | C4 | Long paths and names (`/home/Jo Doe/…`, a long `ExecStart`) | wrapping and quoting in details; the whole command must be shown |
-| C5 | Details panel with and without commands | Copy only where there is something to copy; checked on every row, captured as T6a–T6c |
+| C5 | Details panel with and without commands | Copy only where there is something to copy |
 
-## Behavior tests (no screenshots)
+## Behavior tests
 
 What a fix does, against a temporary directory and a recorded systemd.
 
@@ -193,13 +186,11 @@ What a fix does, against a temporary directory and a recorded systemd.
 
 ## Storyboards
 
-Flows driven by clicks (`storyboards` in `src/app/e2e.rs`), with an
-assertion at every frame, so the order of pages is the real state
-machine's; the screenshot tests record the same flows, one image per
-frame, for review as a strip or a short video. A fix's outcome and the
-checks that follow it are supplied (`SetupActed` with `Ok` or an
-error, then `SetupProbed` with the facts afterwards); the fix itself
-does not run.
+Flows through the wizard, in the order the state machine gives its
+pages. The interface tests drive parts of them; none is driven from
+end to end yet. In a test a fix's outcome and the checks that follow
+it are supplied (`SetupActed` with `Ok` or an error, then
+`SetupProbed` with the facts afterwards); the fix itself does not run.
 
 | ID | Flow |
 | --- | --- |
@@ -210,12 +201,12 @@ does not run.
 | SB5 | Reopened after completion: W2 → F1 → each step from the summary, Continue → F1 → closed (F5) |
 | SB6 | Keyloom's download out of date: W2 → X3 → T1 → F1 |
 
-## Decks (screenshots only)
+## Decks (looked at, not asserted)
 
-The Apple decks of [Supported_Keyboards.md](Supported_Keyboards.md), each
-staged from a recognised keyboard (`screenshots::decks`, written under
-`target/setup-shots/decks/`); their geometry, codes, and names are
-asserted in `src/ui/model.rs` and `src/app.rs` tests.
+The Apple decks of [Supported_Keyboards.md](Supported_Keyboards.md);
+their geometry, codes, and names are asserted in `src/model.rs` and
+`src/app.rs` tests, and an interface test pictures the compact one
+(`deck-second-legends.png`).
 
 | ID | State | Shows |
 | --- | --- | --- |
@@ -230,11 +221,10 @@ asserted in `src/ui/model.rs` and `src/app.rs` tests.
 
 ## Remapping log
 
-The log window (`src/ui/log.rs`), staged with entries as following the
-journal delivers them (`staging::log_of_two_runs`), never by running
-journalctl. Interface tests in `src/app/e2e.rs` drive the window itself
-(`Driver::on_log_window`); `screenshots::log_window` writes the states
-under `target/setup-shots/log/`.
+The log window (`src/adwaita/side.rs`), told entries as following the
+journal delivers them, never by running journalctl. What it says in
+each state is decided in `src/app/log.rs` and tested there; interface
+tests in `src/adwaita/side.rs` drive the window itself.
 
 | ID | State | Shows |
 | --- | --- | --- |

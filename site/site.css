@@ -1,9 +1,8 @@
 /* Keyloom website.
    The colors are the site's own scheme, a plum night with an apricot
-   accent, in the same token roles the app's theme uses (src/ui/theme.rs):
-   surfaces, text, key caps, pills and tints. Type is Open Sans and Noto
-   Sans Mono, the fonts the app renders with. The page needs no build
-   step: edit, then push. */
+   accent, in token roles for surfaces, text, key caps, pills and tints.
+   Type is Open Sans and Noto Sans Mono. The page needs no build step:
+   edit, then push. */
 
 :root {
   color-scheme: dark;

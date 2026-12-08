@@ -10,6 +10,25 @@ limitations users live with, are described in
 Nothing here is scheduled, and an investigation listed below may conclude
 that the work is not worth doing.
 
+## Interface tests for every setup state
+
+The interface tests of first-run setup (`src/adwaita/setup.rs`) drive
+its flows, not each state listed in
+[Setup_Test_Matrix.md](Setup_Test_Matrix.md). The interface Keyloom had
+before GTK was tested row by row, with each flow driven from end to end
+and pictured frame by frame; those tests went with it. What a page says
+is still checked for every system without a toolkit
+(`src/app/setup_view.rs`). Restoring the rest means a test per row and
+per storyboard on the GTK window, and pictures of each for review.
+
+## The interface on real desktops
+
+The interface has been run only by its tests, on a compositor that draws
+to no screen. It has not been checked by hand on GNOME, KDE Plasma,
+COSMIC, or an X11 session, nor with a screen reader or by keyboard
+alone, and the packages' new build dependencies (GTK 4.14 and libadwaita
+1.5 or newer) have not been through a package build.
+
 ## Input paths beyond evdev
 
 Remote input that bypasses evdev, such as Deskflow's Wayland/libei input on
@@ -57,13 +76,13 @@ it starts. An approach would have to solve:
 - Paths. Flatpak points `XDG_CONFIG_HOME` at `~/.var/app/<id>/config`, so
   the unit has to be written to the host's `~/.config/systemd/user`. The
   generated configuration can stay in the app's own directory, since the
-  bundled xremap runs in the same sandbox. Profiles stored through
-  cosmic-config move there too, so switching from a native package does
-  not carry them over.
+  bundled xremap runs in the same sandbox. Keyloom's settings file
+  moves there too, so switching from a native package does not carry
+  profiles over.
 - Permissions: `--device=all` for the input devices and `/dev/uinput`;
   `--talk-name=org.freedesktop.systemd1` and write access to
   `xdg-config/systemd`, which Flathub grants on sufficient explanation;
-  read access to COSMIC's configuration for its accent color; and what
+  and what
   xremap's window clients need on each desktop for application-specific
   remaps (the X11 socket, the D-Bus names of the GNOME Shell extension and
   KWin, compositor IPC sockets).
@@ -85,6 +104,5 @@ it starts. An approach would have to solve:
   native packages and the bundled one here, where the download step and
   its updates have no place.
 - The build: vendored crates for Flatpak's offline build, on the
-  freedesktop runtime with its Rust extension as COSMIC's own Flatpaks
-  do, and AppStream metadata, which Flathub requires and the native
+  GNOME runtime with the Rust extension, and AppStream metadata, which Flathub requires and the native
   packages do not install yet.

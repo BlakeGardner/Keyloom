@@ -1795,6 +1795,15 @@ fn shortcut_examples_profile() -> Starter {
     }
 }
 
+/// The printed legend of a deck key, falling back to its name for keys
+/// whose cap is blank (Space) and for unknown codes.
+pub fn legend(code: &str) -> String {
+    match key(code).map(|cap| cap.label) {
+        Some(label) if !label.is_empty() => label.to_owned(),
+        _ => key_name(code),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

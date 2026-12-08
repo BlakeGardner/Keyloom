@@ -1,80 +1,43 @@
-//! Keyloom: a visual keyboard remapping application for Linux, built
-//! with libcosmic.
+//! Keyloom: a visual keyboard remapping application for Linux.
+//!
+//! The interface is drawn with GTK 4 and libadwaita (`adwaita`), and
+//! is a feature of the build, `gtk`, which is on by default.
+//! Everything else names no toolkit, and building without the feature
+//! (`cargo check --no-default-features`) is how that is kept true.
 
+// Without the interface much of the logic has no caller.
+#![cfg_attr(not(feature = "gtk"), allow(dead_code, unused_imports))]
+
+#[cfg(feature = "gtk")]
+mod adwaita;
 mod app;
 mod apps;
 mod config;
-mod icons;
+mod file_store;
 mod install;
 mod journal;
 mod keyboard;
 mod known;
+mod model;
 mod monitor;
 mod removal;
 mod service;
 mod session;
 mod setup;
+mod stream;
 mod systemd;
 #[cfg(test)]
 mod testing;
-mod ui;
 mod xremap;
+mod zoom;
 
-use cosmic::theme::ThemeType;
-
-fn main() -> cosmic::iced::Result {
-    // Before anything else: the icon lookup reads `XDG_DATA_DIRS` once,
-    // the first time libcosmic draws an icon.
-    if let Some(data_dirs) = icons::fallback_data_dirs() {
-        // SAFETY: changing the environment is unsound only while another
-        // thread may be reading it, and no thread has been started yet:
-        // this is the first thing `main` does, and the runtime that
-        // starts them is created by `cosmic::app::run` below.
-        unsafe { std::env::set_var("XDG_DATA_DIRS", data_dirs) };
-    }
-
-    let settings = cosmic::app::Settings::default()
-        // Follow the desktop's light/dark preference live; the design
-        // tokens in `ui::theme` adapt to the mode.
-        .theme(startup_theme())
-        // Fit the 100% keyboard deck like a purpose-built tool.
-        .size(app::WINDOW_SIZE)
-        .size_limits(
-            cosmic::iced::core::layout::Limits::NONE
-                .min_width(app::MIN_WINDOW_SIZE.width)
-                .min_height(app::MIN_WINDOW_SIZE.height),
-        );
-
-    cosmic::app::run::<app::App>(settings, ())
+#[cfg(feature = "gtk")]
+fn main() -> std::process::ExitCode {
+    adwaita::run()
 }
 
-/// The theme to start from, always one libcosmic treats as the system's.
-///
-/// libcosmic's default reads COSMIC's theme-mode config and, when that is
-/// missing (every non-COSMIC desktop), falls back to a fixed dark theme.
-/// Its XDG portal handler then applies light/dark changes only to a
-/// *system* theme, so the fixed fallback would never follow GNOME or
-/// KDE. Starting from the system dark theme instead lets the portal's
-/// first report pick the mode and later changes keep applying.
-fn startup_theme() -> cosmic::Theme {
-    let preferred = cosmic::theme::system_preference();
-    if matches!(preferred.theme_type, ThemeType::System { .. }) {
-        preferred
-    } else {
-        cosmic::theme::system_dark()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn startup_theme_is_a_system_theme_so_portal_changes_apply() {
-        // Without this, libcosmic ignores portal light/dark reports.
-        assert!(matches!(
-            startup_theme().theme_type,
-            ThemeType::System { .. }
-        ));
-    }
+#[cfg(not(feature = "gtk"))]
+fn main() -> std::process::ExitCode {
+    eprintln!("keyloom: this build has no interface (it was built without `gtk`)");
+    std::process::ExitCode::FAILURE
 }

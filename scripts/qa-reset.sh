@@ -17,7 +17,7 @@
 #      module is unloaded so the device disappears.
 #   4. Keyloom's generated xremap configuration (~/.config/xremap/keyloom.yml
 #      and its backups) and Keyloom's settings store
-#      (~/.config/cosmic/io.github.blakegardner.Keyloom: profiles, layouts,
+#      (~/.config/keyloom: profiles, layouts,
 #      and the "setup complete" record).
 #   5. xremap itself, when it was installed from a Debian/Ubuntu package
 #      (xremap, xremap-gnome, xremap-cosmic, ...): purged with apt-get, which
@@ -100,7 +100,7 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 UNIT_DIR="$CONFIG_HOME/systemd/user"
 UNIT="$UNIT_DIR/xremap.service"
 KEYLOOM_YML="$CONFIG_HOME/xremap/keyloom.yml"
-KEYLOOM_STORE="$CONFIG_HOME/cosmic/io.github.blakegardner.Keyloom"
+KEYLOOM_STORE="$CONFIG_HOME/keyloom"
 RULES_FILE=/etc/udev/rules.d/00-xremap-input.rules
 MODULES_FILE=/etc/modules-load.d/uinput.conf
 INPUT_GROUP=input
