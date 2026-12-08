@@ -1,7 +1,7 @@
 # Working on Keyloom
 
-Keyloom is a Rust desktop application built with GTK 4 and libadwaita,
-through Relm4. Follow the existing code patterns and keep changes focused
+Keyloom is a Rust desktop application whose interface is drawn with GPUI
+and GPUI Kit. Follow the existing code patterns and keep changes focused
 on the requested work.
 
 Before writing, reviewing, or refactoring Rust code, invoke the `rust-skills`
@@ -21,19 +21,19 @@ short:
   users who want it. Avoid adding controls, settings, or steps without a
   clear user need.
 - **Feel at home on every desktop.** Follow the GNOME Human Interface
-  Guidelines and libadwaita's patterns, and use the desktop's own colors,
-  accent, and appearance, not a look of Keyloom's own. Changes and
-  features must work across all major desktop environments. Prefer shared
-  desktop standards, detect optional integration capabilities, and
-  provide usable fallbacks when a desktop does not support them. Do not
-  make core workflows depend on a service only one desktop provides.
-  Consider compatibility beyond the development desktop when implementing
-  and validating changes, and state any compatibility that could not be
-  verified.
+  Guidelines in how the interface looks and behaves, and use the
+  desktop's own colors, accent, and appearance, not a look of Keyloom's
+  own. Changes and features must work across all major desktop
+  environments. Prefer shared desktop standards, detect optional
+  integration capabilities, and provide usable fallbacks when a desktop
+  does not support them. Do not make core workflows depend on a service
+  only one desktop provides. Consider compatibility beyond the
+  development desktop when implementing and validating changes, and
+  state any compatibility that could not be verified.
 - **Make the interface beautiful and delightful.** Treat visual polish,
   consistency, responsiveness, accessibility, and thoughtful feedback as part
-  of feature quality. Follow established libadwaita patterns and use purposeful
-  details that help users understand and enjoy the application.
+  of feature quality. Follow the patterns the guidelines establish and use
+  purposeful details that help users understand and enjoy the application.
 
 ## Keep product documentation current
 
@@ -47,9 +47,9 @@ roadmap commitment.
   description). The README, `site/index.html`, and the app's own
   descriptions (About dialog, setup welcome page) use its wording; when the
   messaging changes, change this document first and keep them in step.
-  User-facing copy never mentions GTK, libadwaita, or anything else
-  about how Keyloom is built: the people Keyloom is for don't need to
-  know which toolkit it was built with.
+  User-facing copy never mentions GPUI, Rust, or anything else about how
+  Keyloom is built: the people Keyloom is for don't need to know which
+  toolkit it was built with.
 - `docs/Current_Features.md`: describe implemented capabilities and relevant
   limitations at the product level. Keep it accurate, but do not catalog every
   control behavior or presentation detail.
@@ -90,36 +90,39 @@ repository root in order:
 cargo fmt --all
 cargo fmt --all -- --check
 cargo check --no-default-features --locked
-scripts/gtk/in-container.sh cargo clippy --all-targets --locked -- -D warnings
-scripts/gtk/in-container.sh scripts/gtk/test.sh
-GTK_BASE=docker.io/library/ubuntu:24.04 scripts/gtk/in-container.sh scripts/gtk/test.sh
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
 ```
 
-Keyloom's interface is drawn with GTK 4 and libadwaita (`src/adwaita/`),
-following the GNOME Human Interface Guidelines, and is a feature of the
-build, `gtk`, which is on by default.
+Keyloom's interface is drawn with GPUI and GPUI Kit (`src/shell/`), and
+is a feature of the build, `gpui`, which is on by default.
 
 The `--no-default-features` check builds Keyloom without it. The
 application's state and logic must not name the toolkit: only
-`src/adwaita/` may use GTK. If the check fails, move the toolkit use
+`src/shell/` may use GPUI. If the check fails, move the toolkit use
 behind the feature (an `Effect` for the shell to perform, or a `Host`
 function), not the other way round.
 
-Building the interface needs the GTK and libadwaita headers, and testing
-it a compositor that draws to no screen. `scripts/gtk/in-container.sh`
-provides both in a podman container, so nothing has to be installed on
-the machine; the clippy and test commands above run there.
-`scripts/gtk/test.sh` runs every test, the application's logic and the
-interface alike. The last command runs them on the oldest GTK Keyloom is
-packaged for (4.14, with libadwaita 1.5); CI runs that one. The tests
-write pictures of the window to `target/gtk/<distribution>/gtk-shots/`
-for a person to look at: a stylesheet a GTK does not understand fails no
-test. Never run the interface tests outside `scripts/gtk/test.sh`: they
-refuse to, so that they cannot open a window on the developer's desktop.
+Keyloom builds with Rust 1.100 or newer (`rust-version` in Cargo.toml);
+`rustup update stable` when the local toolchain is older. Building links
+the desktop's xcb and xkbcommon libraries: where their development
+packages are missing, `build.rs` points the linker at the versioned
+libraries every desktop has, so nothing needs installing. Fontconfig,
+Wayland, and Vulkan are opened when the application runs.
+
+`cargo test --locked` runs every test, the application's logic and the
+interface alike. The interface's tests (`#[gpui_kit::test]`) open the
+window on GPUI's test platform, which draws to no screen and needs no
+display: they run anywhere `cargo test` does. They drive the window
+through `src/shell/testing.rs`, by the text the controls show, and read
+back what is drawn; nothing is asserted about pixels. A control a test
+must find or press is recorded with `.test_support()` or
+`.test_text(..)`; use the widgets in `src/shell/widgets.rs`, which
+record themselves.
 
 While working on the logic alone,
-`cargo test --no-default-features --locked` runs its tests on the
-machine, without GTK. It does not replace the commands above.
+`cargo test --no-default-features --locked` runs its tests without the
+interface. It does not replace the commands above.
 
 Fix failures before committing. Do not bypass checks, weaken tests, or
 suppress warnings merely to obtain a passing result. If validation is

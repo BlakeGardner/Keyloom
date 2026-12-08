@@ -13,11 +13,16 @@ pkgdesc="Visual keyboard customization for Linux"
 arch=('x86_64' 'aarch64')
 url="https://github.com/BlakeGardner/Keyloom"
 license=('GPL-3.0-only')
-depends=('gcc-libs' 'glibc' 'gtk4' 'hicolor-icon-theme' 'libadwaita' 'systemd')
+# The window is drawn on the GPU through Vulkan, with the desktop's
+# fonts through fontconfig; Wayland and Vulkan are opened at run time.
+depends=('fontconfig' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libxcb'
+         'libxkbcommon' 'libxkbcommon-x11' 'systemd' 'vulkan-icd-loader'
+         'wayland')
 makedepends=('cargo')
 checkdepends=('desktop-file-utils')
-# pkexec, for the guided input-permission setup.
-optdepends=('polkit: let first-run setup ask for administrator access')
+optdepends=('vulkan-driver: draw the window on the GPU'
+            # pkexec, for the guided input-permission setup.
+            'polkit: let first-run setup ask for administrator access')
 # makepkg's -flto=auto turns the C files ring compiles into GCC bitcode
 # objects, which the lld linker Rust uses cannot read (undefined
 # ring_core_* symbols); Cargo manages its own optimization either way.

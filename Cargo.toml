@@ -2,16 +2,21 @@
 name = "keyloom"
 version = "0.5.0"
 edition = "2024"
+rust-version = "1.100"
 license = "GPL-3.0-only"
 repository = "https://github.com/BlakeGardner/Keyloom"
 
 [features]
-default = ["gtk"]
-# The interface, drawn with GTK 4 and libadwaita (src/adwaita). Without
-# it the build is the application's logic alone, which is how that
-# logic is kept free of any toolkit. Building it needs the GTK and
-# libadwaita headers: scripts/gtk/in-container.sh has them.
-gtk = ["dep:relm4"]
+default = ["gpui"]
+# The interface, drawn with GPUI and GPUI Kit (src/shell). Without it
+# the build is the application's logic alone, which is how that logic
+# is kept free of any toolkit.
+gpui = [
+    "dep:gpui-kit",
+    "dep:freedesktop-desktop-entry",
+    "dep:freedesktop-icons",
+    "tokio/rt-multi-thread",
+]
 
 [dependencies]
 evdev = "0.13"
@@ -31,10 +36,28 @@ ureq = "3"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
-# GTK 4 and libadwaita with an Elm-style update loop, like Keyloom's
-# own. gnome_46 is GTK 4.14 and libadwaita 1.5, what Ubuntu 24.04
-# ships: the oldest release Keyloom is packaged for.
-[dependencies.relm4]
-version = "0.11"
+# GPUI, Zed's GPU-drawn interface framework, with GPUI Kit's components
+# over it: buttons, text fields, menus, tabs, and the title bar.
+[dependencies.gpui-kit]
+version = "0.13"
 optional = true
-features = ["libadwaita", "gnome_46"]
+
+# The desktop entries of the installed applications, and their icons,
+# for the application picker (src/shell/host.rs).
+[dependencies.freedesktop-desktop-entry]
+version = "0.8"
+default-features = false
+optional = true
+
+[dependencies.freedesktop-icons]
+version = "0.4"
+optional = true
+
+[dev-dependencies]
+# The interface's tests render it in a headless window.
+gpui-kit = { version = "0.13", features = ["test-support"] }
+
+# GPUI lays out and rasterises text on the CPU: optimise dependencies
+# even in a debug build so the window feels like the real thing.
+[profile.dev.package."*"]
+opt-level = 2

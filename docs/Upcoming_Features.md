@@ -29,6 +29,10 @@ without a user-facing feature of its own.
 
 ## Keyboards and interface
 
+- **The desktop's accent color.** Keyloom uses a green accent of its
+  own. Where the desktop reports an accent color through the settings
+  portal, the interface should adopt it, as it already adopts the
+  light or dark appearance.
 - **The rest of the Apple keyboards.** Apple's Magic Keyboards are
   recognised and drawn as printed (see
   [Supported_Keyboards.md](Supported_Keyboards.md)); still to come: the JIS

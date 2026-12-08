@@ -2,7 +2,7 @@
 //!
 //! Nothing here names a toolkit: [`App`] holds the state, [`App::update`]
 //! changes it and says what else a message asks for ([`Effects`]), and
-//! the interface (`adwaita`) draws it and does what is asked.
+//! the interface (`shell`) draws it and does what is asked.
 //!
 //! Profiles with
 //! their mappings and layers persist in a [`Store`], and every
@@ -2062,6 +2062,24 @@ impl App {
     /// the interface puts on either side of it, in logical pixels.
     pub fn set_deck_margin(&mut self, margin: f32) {
         self.deck_margin = margin;
+    }
+
+    /// The window's size as the application last heard it.
+    pub fn window_size(&self) -> WindowSize {
+        self.window
+    }
+
+    /// The note of the shortcut being edited, while a saved one is.
+    pub fn rule_note(&self) -> Option<&str> {
+        let EditRule {
+            group,
+            rule: Some(rule),
+        } = self.edit_rule?
+        else {
+            return None;
+        };
+        let rule = self.groups().get(group)?.rules.get(rule)?;
+        Some(rule.note.as_str())
     }
 
     /// Draw the deck at `zoom` from now on, and remember it. A display

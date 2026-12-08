@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   # The application's logic must build with no interface at all: that
-  # is what keeps it free of the toolkit (see the `gtk` feature in
+  # is what keeps it free of the toolkit (see the `gpui` feature in
   # Cargo.toml).
   core:
     name: Core without an interface
@@ -41,20 +41,21 @@ jobs:
       - name: Check
         run: cargo check --no-default-features --locked
 
-  # Everything else is built and tested on the oldest GTK Keyloom is
-  # packaged for: Ubuntu 24.04's (GTK 4.14, libadwaita 1.5). The
-  # interface's tests drive the window on a compositor that draws to
-  # no screen (scripts/gtk/test.sh).
+  # Everything else is built and tested on the oldest distribution
+  # Keyloom is packaged for, Ubuntu 24.04. The interface's tests drive
+  # the window on GPUI's test platform, which needs no display.
   test:
     name: Build, lint, and test
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      # GPUI links xcb and xkbcommon at build time; the rest (fontconfig,
+      # Wayland, Vulkan) it opens at run time.
       - name: Install dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libadwaita-1-dev weston adwaita-icon-theme fonts-cantarell
+            libxcb1-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev
       - name: Install pinned xremap for config validation
         run: |
           curl -sSL -o /tmp/xremap.zip "https://github.com/xremap/xremap/releases/download/v${XREMAP_VERSION}/xremap-linux-x86_64-full.zip"
@@ -80,20 +81,8 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Run tests
-        run: |
-          export XDG_RUNTIME_DIR="$(mktemp -d)"
-          chmod 700 "$XDG_RUNTIME_DIR"
-          scripts/gtk/test.sh
-      - name: Upload the pictures of the window
-        # For a person to look at: a stylesheet a GTK does not
-        # understand fails no test.
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: gtk-shots
-          path: target/gtk-shots
-          if-no-files-found: ignore
-      # These two run nothing of the interface, so they need no display.
+        run: cargo test --verbose --locked
+      # These two are run on their own because they reach the network.
       - name: Validate generated configs with pinned xremap
         run: cargo test --verbose --locked xremap::tests::generated_documents_validate_with_the_pinned_xremap -- --ignored --exact
       - name: Check that the release setup downloads is what GitHub serves

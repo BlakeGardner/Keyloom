@@ -44,7 +44,7 @@ for each Fedora release under
 
 ## One source tarball, two recipes, one Rust toolchain
 
-Keyloom is built with Rust 1.93 or newer. Debian 13 ships
+Keyloom is built with Rust 1.100 or newer. Debian 13 ships
 1.85, Ubuntu 24.04 backports stop at 1.91, and a Fedora release repository
 carries whatever Rust was current when that release shipped; OBS builds
 have no network access, so the build service cannot use `rustup`. The

@@ -1,0 +1,5 @@
+# GPUI links fontconfig through yeslogic-fontconfig-sys, which wants
+# fontconfig's development package unless told to open the library at
+# run time, as the desktop's fontconfig is there anyway.
+[env]
+RUST_FONTCONFIG_DLOPEN = "on"

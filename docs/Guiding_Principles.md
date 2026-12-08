@@ -37,15 +37,14 @@ for them.
 
 ## At home on every desktop
 
-Keyloom is built with GTK and libadwaita and follows the
-[GNOME Human Interface Guidelines](https://developer.gnome.org/hig/), so
-it looks and behaves like the applications people already use. It must
-work well on every major Linux desktop.
+Keyloom draws its own interface, and follows the
+[GNOME Human Interface Guidelines](https://developer.gnome.org/hig/) in
+how it looks and behaves, so it feels like the applications people
+already use. It must work well on every major Linux desktop.
 
-- **Follow the platform's conventions.** Use libadwaita's widgets and
-  patterns as the guidelines describe them, and the desktop's own
-  colors, accent, and light or dark appearance, not a look of
-  Keyloom's own.
+- **Follow the platform's conventions.** Use the patterns the
+  guidelines describe, and the desktop's own colors, accent, and light
+  or dark appearance, not a look of Keyloom's own.
 - **Prefer shared standards** (XDG portals, desktop entries, systemd user
   services) over anything specific to one desktop.
 - **Detect, then fall back.** Optional integrations are detected, and a
@@ -58,9 +57,9 @@ work well on every major Linux desktop.
 
 Visual polish is part of a feature, not something added afterwards.
 
-- **Consistent, responsive, and accessible.** Established libadwaita
-  patterns, readable contrast in light and dark, and an interface that
-  keeps up with the user.
+- **Consistent, responsive, and accessible.** The patterns the
+  guidelines establish, readable contrast in light and dark, and an
+  interface that keeps up with the user.
 - **Show the real keyboard.** Keyloom draws the user's keyboard as it
   actually is, so what is on screen matches what is under their hands.
 - **Thoughtful feedback.** Every action shows what happened and, when
@@ -88,8 +87,8 @@ keyboard customization for Linux".
 Keyloom is for people who want their keyboard to work their way. They
 don't need to know or care which desktop or toolkit Keyloom was built
 for; all they need to know is that it does what they need. So the app,
-the README, and the website never mention GTK, libadwaita, Rust, or
-anything else about how Keyloom is built. xremap is the one exception:
+the README, and the website never mention GPUI, Rust, or anything
+else about how Keyloom is built. xremap is the one exception:
 it is credited ("Built on xremap"), and setup names it because setup
 installs it.
 

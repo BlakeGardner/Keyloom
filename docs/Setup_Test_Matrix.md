@@ -3,7 +3,7 @@
 Every state first-run setup can show, with an identifier to name a test
 after. What a page says and offers is worked out from one value,
 `setup::Facts`, plus a few fields of the open wizard (`app::Setup`), in
-`src/app/setup_view.rs`; `src/adwaita/setup.rs` draws it. A test stages
+`src/app/setup_view.rs`; `src/shell/setup.rs` draws it. A test stages
 a state by building those values directly. Nothing is read from or
 written to the machine the tests run on: no group is joined, no file
 lands in `/etc`, and nothing is asked of systemd.
@@ -15,17 +15,15 @@ Three kinds of test use this list:
   says how to do it by hand when Keyloom cannot, and that the summary
   resumes where the user can act. These name no toolkit and run with
   `cargo test --no-default-features`.
-- **Interface tests** (`src/adwaita/setup.rs`): open the wizard in the
-  real window, on a display that draws to no screen, and drive it by
-  the text its controls show; what a press sends goes through `update`
-  as at runtime. They cover the flows (opening from the menu, a step
-  and its fix, a fix that fails, the details, the summary and going
-  back to a step, leaving, and undoing setup), not every row below: a
-  test for each row is in the
-  [Technical Backlog](Technical_Backlog.md). They write pictures of
-  the window to `target/gtk/<distribution>/gtk-shots/` for a person to
-  look at; never a pixel assertion. Run them with
-  `scripts/gtk/in-container.sh scripts/gtk/test.sh`.
+- **Interface tests** (`src/shell/setup.rs`): open the wizard in the
+  real window, on a test platform that draws to no screen, and drive
+  it by the text its controls show; what a press sends goes through
+  `update` as at runtime. They cover the flows (opening from the menu,
+  a step and its fix, a fix that fails, the details, the summary and
+  going back to a step, leaving, and undoing setup), not every row
+  below: a test for each row is in the
+  [Technical Backlog](Technical_Backlog.md). Nothing is asserted about
+  pixels. Run them with `cargo test --locked`.
 - **Behavior** (`src/setup.rs`, `src/removal.rs`, `src/app.rs` tests): what a
   fix or a removal does to
   files and the service, against a temporary directory and a recorded
@@ -221,10 +219,10 @@ their geometry, codes, and names are asserted in `src/model.rs` and
 
 ## Remapping log
 
-The log window (`src/adwaita/side.rs`), told entries as following the
+The log window (`src/shell/side.rs`), told entries as following the
 journal delivers them, never by running journalctl. What it says in
 each state is decided in `src/app/log.rs` and tested there; interface
-tests in `src/adwaita/side.rs` drive the window itself.
+tests in `src/shell/side.rs` drive the window itself.
 
 | ID | State | Shows |
 | --- | --- | --- |

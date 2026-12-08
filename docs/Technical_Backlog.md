@@ -12,22 +12,25 @@ that the work is not worth doing.
 
 ## Interface tests for every setup state
 
-The interface tests of first-run setup (`src/adwaita/setup.rs`) drive
+The interface tests of first-run setup (`src/shell/setup.rs`) drive
 its flows, not each state listed in
-[Setup_Test_Matrix.md](Setup_Test_Matrix.md). The interface Keyloom had
-before GTK was tested row by row, with each flow driven from end to end
-and pictured frame by frame; those tests went with it. What a page says
-is still checked for every system without a toolkit
-(`src/app/setup_view.rs`). Restoring the rest means a test per row and
-per storyboard on the GTK window, and pictures of each for review.
+[Setup_Test_Matrix.md](Setup_Test_Matrix.md). An earlier interface was
+tested row by row, with each flow driven from end to end and pictured
+frame by frame; those tests went with it. What a page says is still
+checked for every system without a toolkit (`src/app/setup_view.rs`).
+Restoring the rest means a test per row and per storyboard on the
+window, and, for pictures of each, a renderer in the tests: they draw
+to no screen.
 
 ## The interface on real desktops
 
-The interface has been run only by its tests, on a compositor that draws
-to no screen. It has not been checked by hand on GNOME, KDE Plasma,
-COSMIC, or an X11 session, nor with a screen reader or by keyboard
-alone, and the packages' new build dependencies (GTK 4.14 and libadwaita
-1.5 or newer) have not been through a package build.
+The interface, drawn with GPUI, has been run by its tests, which draw to
+no screen, and by hand on one desktop, COSMIC on Wayland. It has not
+been checked on GNOME, KDE Plasma, or an X11 session, nor with a screen
+reader or by keyboard alone. GPUI's own accessibility tree is what a
+screen reader would read, and no test covers it. The packages' new
+dependencies (xcb and xkbcommon to build; fontconfig, Wayland, and a
+Vulkan driver to run) have not been through a package build.
 
 ## Input paths beyond evdev
 

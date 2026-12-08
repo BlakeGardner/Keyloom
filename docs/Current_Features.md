@@ -16,8 +16,10 @@ first-run setup installs that unit and walks through the input permissions
 
 ## Application shell
 
-- Native Rust application built with GTK 4 and libadwaita; runs on
-  Wayland and X11.
+- Native Rust application that draws its own window on the GPU; runs
+  on Wayland and X11. Drawing goes through Vulkan, so the system needs
+  a Vulkan driver (Mesa's, on an open-source graphics stack); the
+  packages depend on one.
 - Menu launcher and application icon assets live in `data/` and must be
   installed alongside the binary for desktop integration. How the packages
   install them is described in
@@ -44,9 +46,9 @@ first-run setup installs that unit and walks through the input permissions
 - Follows the desktop's light/dark preference through the XDG settings
   portal (GNOME, KDE, COSMIC, and any compositor with a portal backend),
   updating live when it changes.
-- Uses the desktop's own colors. Where the desktop reports an accent
-  color and libadwaita 1.6 or newer is installed, the interface adopts
-  it; otherwise it uses libadwaita's default blue.
+- Uses a green accent of its own on every desktop; adopting the
+  desktop's accent color is in
+  [Upcoming Features](Upcoming_Features.md).
 - Header with brand, profile switcher, view tabs (Keyboard / Tester /
   Shortcuts), remapping status, and access to setup and About. The
   remapping log, the window list, resetting all mappings, and removing

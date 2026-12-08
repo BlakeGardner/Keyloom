@@ -17,10 +17,18 @@ Source0:        keyloom_%{version}.orig.tar.xz
 ExclusiveArch:  x86_64 aarch64
 BuildRequires:  desktop-file-utils
 BuildRequires:  gcc
-BuildRequires:  keyloom-rust-toolchain >= 1.93
-BuildRequires:  pkgconfig(gtk4) >= 4.14
-BuildRequires:  pkgconfig(libadwaita-1) >= 1.5
+BuildRequires:  keyloom-rust-toolchain >= 1.100
+BuildRequires:  pkgconfig(xcb)
+BuildRequires:  pkgconfig(xcb-xkb)
+BuildRequires:  pkgconfig(xkbcommon)
+BuildRequires:  pkgconfig(xkbcommon-x11)
 Requires:       systemd
+# Opened at run time: the desktop's fonts, and the GPU the window is
+# drawn on.
+Requires:       fontconfig
+Requires:       vulkan-loader
+Recommends:     mesa-vulkan-drivers
+Recommends:     libwayland-client
 
 %description
 Keyloom puts your keyboard front and center: click a key and choose what
