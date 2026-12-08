@@ -5,7 +5,7 @@
 //! and is drawn again whenever the shell changes.
 
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, TitleBar, h_flex, v_flex, window_border};
+use gpui_kit::component::{ActiveTheme, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, FontWeight,
@@ -93,26 +93,25 @@ fn frame(
     cx: &App,
 ) -> impl IntoElement {
     let colors = cx.theme().colors;
-    window_border().child(
-        v_flex()
-            .size_full()
-            .bg(colors.background)
-            .text_color(colors.foreground)
-            .text_size(px(13.0))
-            .child(
-                TitleBar::new()
-                    .on_close_window(sends(shell, main, closed(which)))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .h_full()
-                            .items_center()
-                            .pl(px(8.0))
-                            .child(text(title, 13.0).font_weight(FontWeight::SEMIBOLD)),
-                    ),
-            )
-            .child(content),
-    )
+    // The window's frame is the kit's, drawn by its root.
+    v_flex()
+        .size_full()
+        .bg(colors.background)
+        .text_color(colors.foreground)
+        .text_size(px(13.0))
+        .child(
+            TitleBar::new()
+                .on_close_window(sends(shell, main, closed(which)))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .h_full()
+                        .items_center()
+                        .pl(px(8.0))
+                        .child(text(title, 13.0).font_weight(FontWeight::SEMIBOLD)),
+                ),
+        )
+        .child(content)
 }
 
 /// The dot beside a status, and the status.

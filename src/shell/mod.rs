@@ -39,7 +39,7 @@ use futures::stream::Stream;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::component::{ActiveTheme, Sizable, TitleBar, h_flex, v_flex, window_border};
+use gpui_kit::component::{ActiveTheme, Sizable, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyWindowHandle, App, AppContext, Bounds, ClipboardItem, Context, Entity, FocusHandle,
@@ -850,21 +850,21 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.animate(window, cx);
         let colors = cx.theme().colors;
-        window_border().child(
-            v_flex()
-                .id("keyloom")
-                .track_focus(&self.focus)
-                .on_key_down(cx.listener(Self::key_down))
-                .relative()
-                .size_full()
-                .bg(colors.background)
-                .text_color(colors.foreground)
-                .text_size(px(13.0))
-                .child(header::render(self, cx))
-                .children(self.content(cx))
-                .children(self.overlays(cx))
-                .children(self.toast(cx)),
-        )
+        // The window's frame, shadow, and rounded corners are the
+        // kit's: its root draws them around this.
+        v_flex()
+            .id("keyloom")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            .relative()
+            .size_full()
+            .bg(colors.background)
+            .text_color(colors.foreground)
+            .text_size(px(13.0))
+            .child(header::render(self, cx))
+            .children(self.content(cx))
+            .children(self.overlays(cx))
+            .children(self.toast(cx))
     }
 }
 
