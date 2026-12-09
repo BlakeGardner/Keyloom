@@ -1,0 +1,210 @@
+{
+  "projectId": "1174238301130967538",
+  "title": "Keyloom interface redesign",
+  "designMd": "docs/Design_System.md",
+  "screens": [
+    {
+      "screenId": "8716444530338052035",
+      "title": "Keyboard view (dark)",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "16397369202400047415",
+      "title": "Keyboard view (light)",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "16288535142758853053",
+      "title": "Key editor",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "1753986041916090446",
+      "title": "Key editor, advanced",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "3199371893664225884",
+      "title": "Remaps list",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "15333918544454887795",
+      "title": "Layers",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "15381304569735744275",
+      "title": "Tester",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "11544502890848524209",
+      "title": "Shortcuts, empty",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "790155677079770266",
+      "title": "Shortcut rule editor",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "8632631007952487454",
+      "title": "Setup welcome",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "1267932378515274023",
+      "title": "Main menu",
+      "deviceType": "DESKTOP",
+      "role": "original-interface"
+    },
+    {
+      "screenId": "c7c3ef1c60624f6fb2f53f858800fa80",
+      "title": "Keyloom \u2014 Crisp Studio Instrument",
+      "deviceType": "DESKTOP",
+      "role": "direction",
+      "file": ".stitch/designs/directions/a-studio.png"
+    },
+    {
+      "screenId": "930ef5debd334b4eb88262e33c2b14c4",
+      "title": "Keyloom \u2014 Warm Tactile Desk Mat",
+      "deviceType": "DESKTOP",
+      "role": "direction",
+      "file": ".stitch/designs/directions/b-desk-mat.png"
+    },
+    {
+      "screenId": "c9c0110ec0fb4073afaf68cc4fe92826",
+      "title": "Keyloom \u2014 Playful Synth Dark",
+      "deviceType": "DESKTOP",
+      "role": "direction",
+      "file": ".stitch/designs/directions/c-synth.png"
+    },
+    {
+      "screenId": "4f2748aba9214b3990305f0e57cfd8b0",
+      "title": "Keyloom \u2014 Calm Architectural Minimal",
+      "deviceType": "DESKTOP",
+      "role": "direction",
+      "file": ".stitch/designs/directions/d-minimal.png"
+    },
+    {
+      "screenId": "ffa2ffc72c6e442b8695bf35d1f44472",
+      "title": "Keyloom \u2014 Cool Indigo & Hot Pink",
+      "deviceType": "DESKTOP",
+      "role": "direction",
+      "file": ".stitch/designs/directions/e-desk-mat-synth.png"
+    },
+    {
+      "screenId": "2ff1f406f83b4b12a45a1936fef321a6",
+      "title": "Keyloom \u2014 Change Key Dialog",
+      "deviceType": "DESKTOP",
+      "role": "superseded"
+    },
+    {
+      "screenId": "984a3b5f0a5c4d35a3c8802e69eb3cb4",
+      "title": "Keyloom \u2014 Remaps Dialog",
+      "deviceType": "DESKTOP",
+      "role": "superseded"
+    },
+    {
+      "screenId": "02618fb2e40a43bab595e9e424eeaeac",
+      "title": "Keyloom \u2014 Layers Open",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/04-layers.png"
+    },
+    {
+      "screenId": "352555757c8b44d4a6665f20c71dd535",
+      "title": "Keyloom \u2014 Tester View",
+      "deviceType": "DESKTOP",
+      "role": "superseded"
+    },
+    {
+      "screenId": "e905e7b3b6f24d19bca64a54c2aa77db",
+      "title": "Keyloom \u2014 Shortcuts Empty",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/06-shortcuts-empty.png"
+    },
+    {
+      "screenId": "dab2d26f81c2409db027302ff33314ca",
+      "title": "Keyloom \u2014 Shortcut Rule Editor Dialog",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/07-rule-editor.png"
+    },
+    {
+      "screenId": "845c950155f1488baf7bea1b0be5d5e9",
+      "title": "Keyloom \u2014 First-Run Welcome Dialog",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/08-welcome.png"
+    },
+    {
+      "screenId": "152607ef4e5640db8957889a5cedccee",
+      "title": "Keyloom \u2014 Main Menu Open",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/09-main-menu.png"
+    },
+    {
+      "screenId": "c7a9e1a26f9b44e69a4ee1480c01fa6f",
+      "title": "Keyloom \u2014 Cool Indigo & Hot Pink (Flat Background)",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/01-keyboard.png"
+    },
+    {
+      "screenId": "2e11b11813254b55bf144d3befe2317e",
+      "title": "Keyloom \u2014 Remaps Dialog",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/03-remaps.png"
+    },
+    {
+      "screenId": "aa3d67022b14449099c0ed481f0baad6",
+      "title": "Keyloom \u2014 Tester View",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/05-tester.png"
+    },
+    {
+      "screenId": "014a3b1309f049e3bce48481b6613e90",
+      "title": "Keyloom \u2014 Change Key Dialog",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/02-key-editor.png"
+    },
+    {
+      "screenId": "cf48fa2b74064d8b83db5cb7ff23124f",
+      "title": "Keyloom \u2014 Light Lavender & Hot Pink",
+      "deviceType": "DESKTOP",
+      "role": "redesign",
+      "file": ".stitch/designs/screens/10-keyboard-light.png"
+    },
+    {
+      "screenId": "7672597333983551741",
+      "title": "Keyloom \u2014 DESIGN.md",
+      "deviceType": "AGNOSTIC",
+      "role": "design-md"
+    }
+  ],
+  "designSystem": {
+    "assetId": "0079dbc5ba854dc78813e94680de9349",
+    "primaryColor": "#FF5C8D",
+    "secondaryColor": "#9E9AC2",
+    "backgroundColor": "#11101D",
+    "fontFamily": "SPACE_GROTESK",
+    "colorMode": "DARK"
+  }
+}

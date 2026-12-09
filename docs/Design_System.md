@@ -4,7 +4,9 @@ Keyloom remaps keyboards, so its interface draws one. This document
 describes how that interface looks: the source of truth for the theme
 (`src/shell/theme.rs`) and the widgets drawn from it, and for new
 screens designed in Stitch (project `1174238301130967538`, "Keyloom
-interface redesign"). [Guiding_Principles.md](Guiding_Principles.md)
+interface redesign", recorded in `.stitch/metadata.json`; the Stitch
+tools read this document through `.stitch/DESIGN.md`, which points here).
+[Guiding_Principles.md](Guiding_Principles.md)
 says why Keyloom has a look of its own; this document says what it is.
 Every color pairing below meets the contrast it claims; the theme's
 tests check them.
