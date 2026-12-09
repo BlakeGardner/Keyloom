@@ -15,13 +15,22 @@ use gpui_kit::component::{ActiveTheme, Disableable, Selectable, Sizable, h_flex,
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FontWeight, Hsla,
-    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, SharedString,
-    Stateful, Styled, Window, div, px, rems,
+    InteractiveElement, IntoElement, MouseButton, MouseDownEvent, ParentElement, Pixels,
+    SharedString, Stateful, Styled, Window, div, px, rems,
 };
 
 use super::Shell;
 use super::theme::Palette;
 use crate::app::Message;
+
+/// The height of a window's header bar, its bottom border included:
+/// taller than the kit's own title bar, so the controls in it have room
+/// around them.
+pub const HEADER_BAR_HEIGHT: Pixels = px(47.0);
+
+/// The room a dialog leaves under it for the toast, which is drawn
+/// over the dialog's shade and must not cover the dialog's footer.
+const TOAST_ROOM: f32 = 76.0;
 
 /// A line of text, as [`text`] builds it.
 pub type Text = ObservedTextElement<Div>;
@@ -95,7 +104,7 @@ pub fn heading(content: impl Into<SharedString>) -> Text {
 
 /// A page's title.
 pub fn title(content: impl Into<SharedString>) -> Text {
-    text(content, 20.0).font_weight(FontWeight::SEMIBOLD)
+    text(content, 22.0).font_weight(FontWeight::SEMIBOLD)
 }
 
 /// A small heading in capitals over a group.
@@ -141,9 +150,9 @@ pub fn card(cx: &App) -> Div {
     let colors = cx.theme().colors;
     v_flex()
         .gap(px(8.0))
-        .px(px(14.0))
-        .py(px(12.0))
-        .rounded(px(10.0))
+        .px(px(16.0))
+        .py(px(14.0))
+        .rounded(px(12.0))
         .border_1()
         .border_color(colors.border)
         .bg(colors.popover)
@@ -162,20 +171,23 @@ pub enum Tone {
     Inherited,
 }
 
-/// A key or an action named inline in text, drawn as a key cap.
+/// A key or an action named inline in text, drawn as a small key cap
+/// in the keys' face, standing on its edge.
 pub fn keycap(label: impl Into<SharedString>, tone: Tone, cx: &App) -> Text {
     let palette = palette(cx);
-    let colors = &cx.theme().colors;
-    let (bg, border, fg) = chip_colors(tone, &palette, colors.foreground);
+    let theme = cx.theme();
+    let (bg, border, fg, edge) = chip_colors(tone, &palette, theme.colors.foreground);
     text(label, 12.0)
         .px(px(8.0))
         .py(px(2.0))
-        .rounded(px(6.0))
+        .rounded(px(5.0))
         .border_1()
         .border_color(border)
         .bg(bg)
+        .shadow(palette.raised(2.0, edge, false))
         .text_color(fg)
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_family(theme.mono_font_family.clone())
+        .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
 }
 
@@ -195,23 +207,31 @@ pub enum Pill {
 /// One part of a chord: a modifier, a key, or what stands in for one.
 pub fn pill(label: impl Into<SharedString>, kind: Pill, cx: &App) -> Text {
     let palette = palette(cx);
-    let colors = &cx.theme().colors;
-    let (bg, border, fg) = match kind {
-        Pill::Modifier => (palette.wash(0.08), palette.wash(0.18), colors.foreground),
+    let theme = cx.theme();
+    let (bg, border, fg, edge) = match kind {
+        Pill::Modifier => (
+            palette.surface_raised,
+            palette.border,
+            theme.colors.foreground,
+            palette.edge,
+        ),
         Pill::Key => (
-            palette.accent_wash(0.14),
-            palette.accent_wash(0.5),
+            palette.remapped,
             palette.accent,
+            palette.accent_text,
+            palette.remapped_edge,
         ),
         Pill::Any => (
-            palette.accent_wash(0.08),
-            palette.accent_wash(0.3),
-            palette.accent,
+            palette.surface_raised,
+            palette.accent_wash(0.45),
+            palette.accent_text,
+            palette.edge,
         ),
         Pill::Empty => (
-            palette.wash(0.03),
-            palette.wash(0.12),
-            colors.muted_foreground,
+            palette.inset,
+            palette.border,
+            theme.colors.muted_foreground,
+            palette.edge,
         ),
     };
     text(label, 12.0)
@@ -221,25 +241,37 @@ pub fn pill(label: impl Into<SharedString>, kind: Pill, cx: &App) -> Text {
         .border_1()
         .border_color(border)
         .bg(bg)
+        .shadow(palette.raised(2.0, edge, false))
         .text_color(fg)
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_family(theme.mono_font_family.clone())
+        .font_weight(FontWeight::MEDIUM)
         .whitespace_nowrap()
 }
 
-/// The fill, border, and text of a chip in `tone`.
-fn chip_colors(tone: Tone, palette: &Palette, fg: Hsla) -> (Hsla, Hsla, Hsla) {
+/// The fill, border, text, and edge of a chip in `tone`.
+fn chip_colors(tone: Tone, palette: &Palette, fg: Hsla) -> (Hsla, Hsla, Hsla, Hsla) {
     match tone {
-        Tone::Plain => (palette.wash(0.08), palette.wash(0.15), fg),
+        Tone::Plain => (palette.surface_raised, palette.border, fg, palette.edge),
         Tone::Mapped => (
-            palette.accent_wash(0.14),
-            palette.accent_wash(0.5),
+            palette.remapped,
             palette.accent,
+            palette.accent_text,
+            palette.remapped_edge,
         ),
-        Tone::Held => (palette.accent, palette.accent, palette.on_accent),
+        Tone::Held => (
+            palette.remapped_hover,
+            palette.accent,
+            palette.accent_text,
+            palette.remapped_edge,
+        ),
         Tone::Inherited => (
-            palette.wash(0.04),
-            palette.accent_wash(0.25),
-            palette.accent_wash(0.6),
+            palette.surface_raised,
+            palette.accent_wash(0.45),
+            Hsla {
+                a: 0.8,
+                ..palette.accent_text
+            },
+            palette.edge,
         ),
     }
 }
@@ -256,22 +288,23 @@ pub fn chip(
     let palette = palette(cx);
     let colors = &cx.theme().colors;
     let tone = if active { Tone::Held } else { Tone::Plain };
-    let (bg, border, fg) = chip_colors(tone, &palette, colors.foreground);
+    let (bg, border, fg, edge) = chip_colors(tone, &palette, colors.foreground);
     let detail: SharedString = detail.into();
     let hover = if active {
-        palette.accent_hover
+        palette.remapped_hover
     } else {
-        palette.wash(0.14)
+        palette.surface_hover
     };
     h_flex()
         .id(id)
         .gap(px(6.0))
         .px(px(10.0))
         .py(px(4.0))
-        .rounded(px(6.0))
+        .rounded(px(8.0))
         .border_1()
         .border_color(border)
         .bg(bg)
+        .shadow(palette.raised(2.0, edge, false))
         .text_color(fg)
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
@@ -321,7 +354,7 @@ pub fn choice(
 /// The mark of the chosen one of several.
 pub fn check_mark(cx: &App) -> Text {
     text("✓", 13.0)
-        .text_color(cx.theme().colors.primary)
+        .text_color(palette(cx).accent_text)
         .font_weight(FontWeight::BOLD)
 }
 
@@ -518,11 +551,11 @@ impl Dialog {
             .max_w_full()
             .max_h_full()
             .when_some(self.height, |panel, height| panel.h(px(height)))
-            .rounded(px(12.0))
+            .rounded(px(14.0))
             .border_1()
             .border_color(colors.border)
             .bg(colors.popover)
-            .shadow_lg()
+            .shadow(palette.raised(6.0, palette.edge, true))
             .overflow_hidden()
             .opacity(progress)
             .mt(px(16.0 * (1.0 - progress)))
@@ -532,12 +565,15 @@ impl Dialog {
             .child(
                 v_flex()
                     .flex_shrink_0()
-                    .items_center()
-                    .px(px(18.0))
-                    .pt(px(14.0))
+                    .gap(px(4.0))
+                    .px(px(24.0))
+                    .pt(px(18.0))
                     .pb(px(6.0))
-                    .child(heading(self.title).text_center())
-                    .children(self.subtitle.map(|subtitle| caption(subtitle, cx))),
+                    .child(text(self.title, 18.0).font_weight(FontWeight::SEMIBOLD))
+                    .children(
+                        self.subtitle
+                            .map(|subtitle| muted(subtitle, cx).text_size(px(13.5))),
+                    ),
             )
             .child(
                 // The body scrolls on its own, with a position of its own:
@@ -550,7 +586,7 @@ impl Dialog {
                     .child(
                         v_flex()
                             .gap(px(14.0))
-                            .px(px(18.0))
+                            .px(px(24.0))
                             .pt(px(8.0))
                             .pb(px(18.0))
                             .children(self.body),
@@ -560,7 +596,7 @@ impl Dialog {
                 div()
                     .flex_shrink_0()
                     .w_full()
-                    .px(px(18.0))
+                    .px(px(24.0))
                     .py(px(12.0))
                     .border_t_1()
                     .border_color(colors.border)
@@ -574,6 +610,7 @@ impl Dialog {
             .items_center()
             .justify_center()
             .p(px(20.0))
+            .pb(px(TOAST_ROOM))
             .bg(scrim)
             .on_mouse_down(MouseButton::Left, escapes(cx))
             .child(panel)

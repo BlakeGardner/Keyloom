@@ -1,19 +1,69 @@
-//! Keyloom's look: the design tokens of the original design export,
-//! given to GPUI Kit's theme so that every component, Kit's and
-//! Keyloom's own, draws from one palette.
+//! Keyloom's look: the tokens of `docs/Design_System.md`, given to GPUI
+//! Kit's theme so that every component, Kit's and Keyloom's own, draws
+//! from one palette.
 //!
-//! The export specifies every color in OKLCH for a dark interface;
-//! [`oklch`] converts those values to sRGB and, for the light mode,
-//! mirrors the lightness axis so the whole set adapts to the desktop's
-//! appearance setting. The accent is Keyloom's green on every desktop;
-//! the traffic-light colors of the remapping status stay fixed, since
-//! they carry meaning.
+//! The design is a keyboard on a desk mat: an indigo room in the dark
+//! mode, a lavender-white one in the light, with hot pink kept for what
+//! is changed or live. Raised things (key caps, buttons, the keyboard's
+//! case) stand on a darker bottom edge, the [`Palette::edge`]; the case
+//! is seamed with a dashed [`Palette::stitch`].
+//!
+//! The mode follows the desktop's appearance setting. The traffic-light
+//! colors of a remapping that is held or has failed keep their meaning.
+//!
+//! The two typefaces, Space Grotesk and JetBrains Mono, are built in
+//! (`data/fonts`), so the interface looks the same whether or not the
+//! desktop has them installed.
+
+use std::borrow::Cow;
 
 use gpui_kit::component::theme::{Theme, ThemeMode};
-use gpui_kit::{App, Hsla, Rgba, WindowAppearance, px};
+use gpui_kit::{App, BoxShadow, Hsla, Rgba, SharedString, WindowAppearance, point, px};
 
-/// OKLCH hue of Keyloom's green.
-const HUE: f32 = 152.0;
+/// The interface's typeface.
+const UI_FONT: &str = "Space Grotesk";
+
+/// The typeface of key legends, chips, and recorded shortcuts.
+const KEY_FONT: &str = "JetBrains Mono";
+
+/// The built-in faces of each typeface, in the weights the interface
+/// draws.
+const BUNDLED: [(&str, &[&[u8]]); 2] = [
+    (
+        UI_FONT,
+        &[
+            include_bytes!("../../data/fonts/SpaceGrotesk-Regular.ttf"),
+            include_bytes!("../../data/fonts/SpaceGrotesk-Medium.ttf"),
+            include_bytes!("../../data/fonts/SpaceGrotesk-Bold.ttf"),
+        ],
+    ),
+    (
+        KEY_FONT,
+        &[
+            include_bytes!("../../data/fonts/JetBrainsMono-Regular.ttf"),
+            include_bytes!("../../data/fonts/JetBrainsMono-Medium.ttf"),
+            include_bytes!("../../data/fonts/JetBrainsMono-SemiBold.ttf"),
+        ],
+    ),
+];
+
+/// Give the text system the built-in typefaces it does not already
+/// have: a desktop's own copy of one is left to serve.
+fn load_fonts(cx: &App) {
+    let installed = cx.text_system().all_font_names();
+    let missing: Vec<Cow<'static, [u8]>> = BUNDLED
+        .iter()
+        .filter(|(family, _)| !installed.iter().any(|name| name == family))
+        .flat_map(|(_, faces)| faces.iter().map(|face| Cow::Borrowed(*face)))
+        .collect();
+    if missing.is_empty() {
+        return;
+    }
+    if let Err(error) = cx.text_system().add_fonts(missing) {
+        // The theme falls back to the desktop's faces.
+        eprintln!("keyloom: could not load the built-in fonts: {error}");
+    }
+}
 
 /// Which of the two modes a desktop appearance asks for.
 pub fn mode_for(appearance: WindowAppearance) -> ThemeMode {
@@ -23,14 +73,18 @@ pub fn mode_for(appearance: WindowAppearance) -> ThemeMode {
     }
 }
 
-/// Switch Kit's theme to `mode` and put Keyloom's colors on it.
+/// Switch Kit's theme to `mode` and put Keyloom's colors and faces on it.
 ///
 /// Kit loads its own palette for a mode when the mode changes, so the
 /// colors go on in a second edit, after the switch.
 pub fn apply(mode: ThemeMode, cx: &mut App) {
     Theme::change(mode, None, cx);
-    let dark = mode.is_dark();
-    let palette = Palette::new(dark);
+    load_fonts(cx);
+    let palette = Palette::new(mode.is_dark());
+    let installed = cx.text_system().all_font_names();
+    let has = |family: &str| installed.iter().any(|name| name == family);
+    let ui_font = has(UI_FONT).then(|| SharedString::from(UI_FONT));
+    let key_font = has(KEY_FONT).then(|| SharedString::from(KEY_FONT));
     Theme::update(cx, |theme| {
         let colors = &mut theme.colors;
         colors.background = palette.bg;
@@ -46,19 +100,19 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         colors.popover_foreground = palette.fg;
         colors.title_bar = palette.bg;
         colors.title_bar_border = palette.border;
-        colors.input = palette.inset;
+        colors.input = palette.border;
         colors.list = palette.surface;
         colors.list_hover = palette.surface_hover;
-        colors.list_active = palette.accent_wash(0.24);
+        colors.list_active = palette.surface_active;
         colors.list_active_border = palette.accent_wash(0.6);
-        colors.tab_bar = palette.inset;
+        colors.tab_bar = palette.surface;
         colors.tab = Hsla::transparent_black();
-        colors.tab_active = palette.surface_raised;
+        colors.tab_active = palette.surface_hover;
         colors.tab_foreground = palette.muted;
         colors.tab_active_foreground = palette.fg;
-        colors.tab_bar_segmented = palette.inset;
-        colors.accent = palette.accent_wash(0.18);
-        colors.accent_foreground = palette.accent;
+        colors.tab_bar_segmented = palette.surface;
+        colors.accent = palette.surface_hover;
+        colors.accent_foreground = palette.fg;
         colors.primary = palette.accent;
         colors.primary_hover = palette.accent_hover;
         colors.primary_active = palette.accent_active;
@@ -75,22 +129,29 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
         colors.button_secondary_hover = palette.surface_hover;
         colors.button_secondary_active = palette.surface_active;
         colors.button_secondary_foreground = palette.fg;
+        colors.danger = palette.danger;
+        colors.danger_foreground = palette.on_accent;
         colors.ring = palette.accent;
-        colors.selection = palette.accent_wash(0.35);
+        colors.selection = palette.accent_wash(0.3);
         colors.caret = palette.accent;
-        colors.link = palette.accent;
+        colors.link = palette.accent_text;
         colors.link_hover = palette.accent_hover;
         colors.link_active = palette.accent_active;
-        colors.success = palette.accent;
-        colors.success_foreground = palette.on_accent;
+        colors.switch = palette.border;
         colors.scrollbar_thumb = palette.wash(0.25);
         colors.scrollbar_thumb_hover = palette.wash(0.4);
         colors.scrollbar = Hsla::transparent_black();
         colors.window_border = palette.border;
         colors.overlay = palette.scrim;
         theme.radius = px(8.0);
-        theme.radius_lg = px(12.0);
+        theme.radius_lg = px(14.0);
         theme.window_radius = px(12.0);
+        if let Some(family) = ui_font {
+            theme.font_family = family;
+        }
+        if let Some(family) = key_font {
+            theme.mono_font_family = family;
+        }
     });
 }
 
@@ -98,58 +159,98 @@ pub fn apply(mode: ThemeMode, cx: &mut App) {
 #[derive(Clone, Copy, Debug)]
 pub struct Palette {
     dark: bool,
+    /// The window, flat.
     pub bg: Hsla,
+    /// Dialogs, menus, cards.
     pub surface: Hsla,
+    /// Key caps, buttons, and the other raised controls.
     pub surface_raised: Hsla,
     pub surface_hover: Hsla,
     pub surface_active: Hsla,
+    /// The keyboard's case.
+    pub case: Hsla,
+    /// Recessed wells: the chips of shortcut hints.
     pub inset: Hsla,
     pub fg: Hsla,
     pub muted: Hsla,
     pub border: Hsla,
+    /// The underside a raised thing stands on.
+    pub edge: Hsla,
+    /// The dashed seam inside the keyboard's case.
+    pub stitch: Hsla,
+    /// Outlines, dots, rings, and the one suggested action's fill.
     pub accent: Hsla,
     pub accent_hover: Hsla,
     pub accent_active: Hsla,
+    /// Pink text, which on a light surface needs a deeper pink than
+    /// outlines do.
+    pub accent_text: Hsla,
+    /// Text on an accent fill.
     pub on_accent: Hsla,
+    /// The fill of a remapped key.
+    pub remapped: Hsla,
+    pub remapped_hover: Hsla,
+    /// The underside of a remapped key.
+    pub remapped_edge: Hsla,
+    /// Text that destroys something.
+    pub danger: Hsla,
     pub scrim: Hsla,
 }
 
 impl Palette {
     pub fn new(dark: bool) -> Self {
-        let token = |l: f32, c: f32| oklch(dark, l, c, HUE);
-        // The mirrored accent would be too dark to read as a brand
-        // color; the light mode has a green of its own.
-        let (accent, hover, active, on_accent) = if dark {
-            (
-                raw_oklch(0.78, 0.14, HUE, 1.0),
-                raw_oklch(0.83, 0.14, HUE, 1.0),
-                raw_oklch(0.73, 0.14, HUE, 1.0),
-                raw_oklch(0.18, 0.03, HUE, 1.0),
-            )
+        if dark {
+            Self {
+                dark,
+                bg: hex(0x11101D),
+                surface: hex(0x1E1C30),
+                surface_raised: hex(0x1E1C30),
+                surface_hover: hex(0x26243D),
+                surface_active: hex(0x2B2845),
+                case: hex(0x1E1C30),
+                inset: hex(0x11101D),
+                fg: hex(0xF4F3FF),
+                muted: hex(0x9E9AC2),
+                border: hex(0x343052),
+                edge: hex(0x151324),
+                stitch: hex(0x4A4472),
+                accent: hex(0xFF5C8D),
+                accent_hover: hex(0xFF7AA3),
+                accent_active: hex(0xE84E7E),
+                accent_text: hex(0xFF5C8D),
+                on_accent: hex(0x11101D),
+                remapped: hex_alpha(0x7A2340, 0.35),
+                remapped_hover: hex_alpha(0x7A2340, 0.55),
+                remapped_edge: hex(0x7A2340),
+                danger: hex(0xFF8A8A),
+                scrim: hex_alpha(0x11101D, 0.75),
+            }
         } else {
-            (
-                raw_oklch(0.50, 0.135, HUE, 1.0),
-                raw_oklch(0.55, 0.135, HUE, 1.0),
-                raw_oklch(0.45, 0.135, HUE, 1.0),
-                raw_oklch(0.99, 0.01, HUE, 1.0),
-            )
-        };
-        Self {
-            dark,
-            bg: token(0.145, 0.006),
-            surface: token(0.205, 0.0),
-            surface_raised: token(0.26, 0.004),
-            surface_hover: token(0.30, 0.006),
-            surface_active: token(0.34, 0.006),
-            inset: token(0.17, 0.004),
-            fg: token(0.93, 0.01),
-            muted: token(0.76, 0.01),
-            border: token(0.39, 0.008),
-            accent,
-            accent_hover: hover,
-            accent_active: active,
-            on_accent,
-            scrim: raw_oklch(0.10, 0.006, HUE, if dark { 0.8 } else { 0.45 }),
+            Self {
+                dark,
+                bg: hex(0xF4F3FA),
+                surface: hex(0xFFFFFF),
+                surface_raised: hex(0xFFFFFF),
+                surface_hover: hex(0xEEECF7),
+                surface_active: hex(0xE6E3F3),
+                case: hex(0xECEAF6),
+                inset: hex(0xF4F3FA),
+                fg: hex(0x1B1930),
+                muted: hex(0x615C84),
+                border: hex(0xD9D6EA),
+                edge: hex(0xC4BEDE),
+                stitch: hex(0xB9B4D6),
+                accent: hex(0xD6246A),
+                accent_hover: hex(0xE23D7C),
+                accent_active: hex(0xBC1F5D),
+                accent_text: hex(0xB81D5A),
+                on_accent: hex(0xFFFFFF),
+                remapped: hex(0xFCE4EE),
+                remapped_hover: hex(0xFAD5E5),
+                remapped_edge: hex(0xD6246A),
+                danger: hex(0xB3261E),
+                scrim: hex_alpha(0x1B1930, 0.4),
+            }
         }
     }
 
@@ -172,100 +273,167 @@ impl Palette {
             ..self.accent
         }
     }
-}
 
-/// Mirror a dark-design lightness onto the light end of the scale.
-fn adapt(dark: bool, l: f32) -> f32 {
-    if dark {
-        l
-    } else {
-        (1.15 - l).clamp(0.03, 0.99)
+    /// The shadows of a thing raised `depth` pixels on its edge, with a
+    /// soft one under it when it floats over the window.
+    pub fn raised(&self, depth: f32, edge: Hsla, floating: bool) -> Vec<BoxShadow> {
+        let mut shadows = vec![BoxShadow {
+            color: edge,
+            offset: point(px(0.0), px(depth)),
+            blur_radius: px(0.0),
+            spread_radius: px(0.0),
+            inset: false,
+        }];
+        if floating {
+            shadows.push(BoxShadow {
+                color: if self.dark {
+                    hex_alpha(0x0A0912, 0.7)
+                } else {
+                    hex_alpha(0x1B1930, 0.1)
+                },
+                offset: point(px(0.0), px(24.0)),
+                blur_radius: px(48.0),
+                spread_radius: px(-12.0),
+                inset: false,
+            });
+        }
+        shadows
     }
 }
 
-/// An OKLCH color of the dark design, adapted to the mode.
-pub fn oklch(dark: bool, l: f32, c: f32, h: f32) -> Hsla {
-    raw_oklch(adapt(dark, l), c, h, 1.0)
+/// An sRGB color written as `0xRRGGBB`.
+fn hex(rgb: u32) -> Hsla {
+    hex_alpha(rgb, 1.0)
 }
 
-/// An OKLCH color (lightness, chroma, hue in degrees) as sRGB, as it
-/// is.
-fn raw_oklch(l: f32, c: f32, h: f32, alpha: f32) -> Hsla {
-    let h = h.to_radians();
-    let (a, b) = (c * h.cos(), c * h.sin());
-
-    // OKLab -> non-linear LMS -> linear LMS (Björn Ottosson's reference).
-    let l_ = l + 0.396_337_78 * a + 0.215_803_76 * b;
-    let m_ = l - 0.105_561_346 * a - 0.063_854_17 * b;
-    let s_ = l - 0.089_484_18 * a - 1.291_485_5 * b;
-    let (l3, m3, s3) = (l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_);
-
-    let r = 4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_93 * s3;
-    let g = -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_4 * s3;
-    let b = -0.004_196_086_3 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3;
-
+/// An sRGB color written as `0xRRGGBB`, at `alpha`.
+fn hex_alpha(rgb: u32, alpha: f32) -> Hsla {
+    let channel = |shift: u32| f32::from(((rgb >> shift) & 0xFF) as u8) / 255.0;
     Hsla::from(Rgba {
-        r: gamma(r),
-        g: gamma(g),
-        b: gamma(b),
+        r: channel(16),
+        g: channel(8),
+        b: channel(0),
         a: alpha,
     })
-}
-
-/// Linear-light sRGB to gamma-encoded sRGB, clamped to displayable range.
-fn gamma(u: f32) -> f32 {
-    let u = u.clamp(0.0, 1.0);
-    if u <= 0.003_130_8 {
-        12.92 * u
-    } else {
-        1.055 * u.powf(1.0 / 2.4) - 0.055
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_light_mode_mirrors_the_dark_designs_lightness() {
-        let dark = Palette::new(true);
-        let light = Palette::new(false);
-        assert!(
-            dark.bg.l < 0.3,
-            "the dark background is dark: {:?}",
-            dark.bg
-        );
-        assert!(
-            light.bg.l > 0.8,
-            "the light background is light: {:?}",
-            light.bg
-        );
-        assert!(dark.fg.l > 0.8);
-        assert!(light.fg.l < 0.3);
+    /// The WCAG relative luminance of an opaque color.
+    fn luminance(color: Hsla) -> f32 {
+        let rgba = color.to_rgb();
+        let linear = |u: f32| {
+            if u <= 0.039_28 {
+                u / 12.92
+            } else {
+                ((u + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(rgba.r) + 0.7152 * linear(rgba.g) + 0.0722 * linear(rgba.b)
+    }
+
+    /// `over` laid on an opaque `under`.
+    fn composite(over: Hsla, under: Hsla) -> Hsla {
+        let (top, bottom) = (over.to_rgb(), under.to_rgb());
+        let mix = |a: f32, b: f32| a * top.a + b * (1.0 - top.a);
+        Hsla::from(Rgba {
+            r: mix(top.r, bottom.r),
+            g: mix(top.g, bottom.g),
+            b: mix(top.b, bottom.b),
+            a: 1.0,
+        })
+    }
+
+    fn contrast(a: Hsla, b: Hsla) -> f32 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
 
     #[test]
-    fn the_accent_is_green_in_both_modes() {
-        for dark in [true, false] {
-            let accent = Palette::new(dark).accent;
-            // Green sits around a third of the way round the hue circle.
-            assert!(
-                (0.3..0.45).contains(&accent.h),
-                "accent hue {} in {}",
-                accent.h,
-                if dark { "dark" } else { "light" }
-            );
+    fn every_built_in_face_is_a_truetype_font() {
+        for (family, faces) in BUNDLED {
+            assert!(!faces.is_empty(), "{family} has faces");
+            for face in faces {
+                assert_eq!(
+                    face.get(..4),
+                    Some(&[0, 1, 0, 0][..]),
+                    "a face of {family} is a TrueType font"
+                );
+            }
         }
     }
 
     #[test]
-    fn gamma_is_monotonic_and_bounded() {
-        let mut last = 0.0;
-        for step in 0..=20 {
-            let value = gamma(step as f32 / 20.0);
-            assert!((0.0..=1.0).contains(&value));
-            assert!(value >= last);
-            last = value;
+    fn hex_colors_come_out_as_written() {
+        let color = hex(0xFF5C8D).to_rgb();
+        assert!((color.r - 1.0).abs() < 0.002);
+        assert!((color.g - 92.0 / 255.0).abs() < 0.002);
+        assert!((color.b - 141.0 / 255.0).abs() < 0.002);
+    }
+
+    #[test]
+    fn text_reads_on_every_surface_in_both_modes() {
+        for dark in [true, false] {
+            let palette = Palette::new(dark);
+            let remapped = composite(palette.remapped, palette.case);
+            let pairs = [
+                ("text on the window", palette.fg, palette.bg),
+                ("text on a surface", palette.fg, palette.surface),
+                ("muted on the window", palette.muted, palette.bg),
+                ("muted on a surface", palette.muted, palette.surface),
+                ("muted on the case", palette.muted, palette.case),
+                (
+                    "muted on a hovered cap",
+                    palette.muted,
+                    palette.surface_hover,
+                ),
+                (
+                    "pink text on a surface",
+                    palette.accent_text,
+                    palette.surface,
+                ),
+                (
+                    "pink legend on a remapped key",
+                    palette.accent_text,
+                    remapped,
+                ),
+                ("muted name on a remapped key", palette.muted, remapped),
+                ("text on the accent", palette.on_accent, palette.accent),
+                ("danger on a surface", palette.danger, palette.surface),
+            ];
+            for (what, fg, bg) in pairs {
+                let ratio = contrast(fg, bg);
+                assert!(
+                    ratio >= 4.5,
+                    "{what} in the {} mode: {ratio:.2}:1",
+                    if dark { "dark" } else { "light" }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn raised_things_stand_on_a_darker_edge() {
+        for dark in [true, false] {
+            let palette = Palette::new(dark);
+            assert!(luminance(palette.edge) < luminance(palette.surface_raised));
+            assert!(luminance(palette.edge) < luminance(palette.border));
+        }
+    }
+
+    #[test]
+    fn the_accent_is_hot_pink_in_both_modes() {
+        for dark in [true, false] {
+            let accent = Palette::new(dark).accent;
+            // Pink sits just short of a full turn of the hue circle.
+            assert!(
+                (0.9..1.0).contains(&accent.h),
+                "accent hue {} in {}",
+                accent.h,
+                if dark { "dark" } else { "light" }
+            );
         }
     }
 }

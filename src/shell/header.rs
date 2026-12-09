@@ -16,7 +16,8 @@ use gpui_kit::{
 
 use super::Shell;
 use super::widgets::{
-    body, caption, choice, eyebrow, menu, menu_item, palette, sends, sends_to, separator,
+    HEADER_BAR_HEIGHT, body, caption, choice, eyebrow, menu, menu_item, palette, sends, sends_to,
+    separator,
 };
 use crate::app::{Message, Popover, Tone, View};
 use crate::zoom::Step;
@@ -103,7 +104,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             move |_, _, cx| main_menu(&this, cx)
         });
 
-    TitleBar::new().child(
+    TitleBar::new().h(HEADER_BAR_HEIGHT).child(
         h_flex()
             .w_full()
             .h_full()
@@ -117,8 +118,8 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     .gap(px(10.0))
                     .child(
                         div()
-                            .text_size(px(15.0))
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(17.0))
+                            .font_weight(FontWeight::BOLD)
                             .child("Keyloom")
                             .test_text("Keyloom"),
                     )
@@ -143,7 +144,7 @@ fn status(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
     let (tone, label) = app.remapping_status();
     let colors = cx.theme().colors;
     let dot = match tone {
-        Tone::Running => colors.success,
+        Tone::Running => palette(cx).accent,
         Tone::Holding => colors.warning,
         Tone::Failed => colors.danger,
         Tone::Idle => colors.muted_foreground,

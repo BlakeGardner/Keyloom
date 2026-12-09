@@ -15,6 +15,8 @@ mod host;
 mod overlay;
 mod picker;
 mod remaps;
+#[cfg(test)]
+mod screenshots;
 mod setup;
 mod shortcuts;
 mod side;
@@ -387,7 +389,7 @@ impl Shell {
             runtime,
             quits_on_close,
         } = init;
-        app.set_deck_margin(2.0 * DECK_PADDING);
+        app.set_deck_margin(2.0 * (DECK_PADDING + deck::CASE_INSET));
         let _ = app.update(Message::WindowResized(viewport(window)));
 
         theme::apply(theme::mode_for(window.appearance()), cx);
@@ -768,7 +770,10 @@ impl Shell {
                     .gap(px(20.0))
                     .p(px(DECK_PADDING))
                     .on_scroll(cx.listener(Self::scroll_wheel))
-                    .child(deck::render(self, cx))
+                    .child({
+                        let palette = widgets::palette(cx);
+                        deck::case(deck::render(self, cx).into_any_element(), &palette)
+                    })
                     .when(getting_started, |page| {
                         page.child(
                             widgets::muted(
@@ -825,7 +830,7 @@ impl Shell {
                         .pl(px(16.0))
                         .pr(px(8.0))
                         .py(px(8.0))
-                        .rounded(px(10.0))
+                        .rounded_full()
                         .bg(colors.popover)
                         .border_1()
                         .border_color(colors.border)

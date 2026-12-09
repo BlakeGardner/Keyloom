@@ -23,9 +23,9 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .w_full()
             .px(px(14.0))
             .py(px(8.0))
-            .bg(palette.accent_wash(0.12))
+            .bg(palette.remapped)
             .border_b_1()
-            .border_color(palette.accent_wash(0.3))
+            .border_color(palette.accent_wash(0.45))
             .justify_center()
             .child(heading(format!("{title}: {detail}")))
     });
@@ -38,16 +38,19 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .justify_center()
         .rounded(px(10.0))
         .border_1()
+        .font_family(cx.theme().mono_font_family.clone())
         .font_weight(FontWeight::SEMIBOLD)
         .when(readout.heard, |cap| {
-            cap.bg(palette.accent)
+            cap.bg(palette.remapped_hover)
                 .border_color(palette.accent)
-                .text_color(palette.on_accent)
+                .text_color(palette.accent_text)
+                .shadow(palette.raised(2.0, palette.remapped_edge, false))
         })
         .when(!readout.heard, |cap| {
             cap.bg(palette.surface_raised)
-                .border_color(palette.wash(0.12))
+                .border_color(palette.border)
                 .text_color(colors.muted_foreground)
+                .shadow(palette.raised(4.0, palette.edge, false))
         });
     let key = card(cx).flex_1().child(
         h_flex().items_center().gap(px(18.0)).child(cap).child(
@@ -75,7 +78,9 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .child(
             text(readout.output.clone(), 18.0)
                 .font_weight(FontWeight::SEMIBOLD)
-                .when(readout.remapped, |output| output.text_color(palette.accent)),
+                .when(readout.remapped, |output| {
+                    output.text_color(palette.accent_text)
+                }),
         )
         .child(caption(readout.output_note.clone(), cx));
 

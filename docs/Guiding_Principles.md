@@ -35,16 +35,21 @@ for them.
 - **Every addition earns its place.** A new control, setting, or step
   needs a clear user need behind it.
 
-## At home on every desktop
+## Its own look, on every desktop
 
-Keyloom draws its own interface, and follows the
-[GNOME Human Interface Guidelines](https://developer.gnome.org/hig/) in
-how it looks and behaves, so it feels like the applications people
-already use. It must work well on every major Linux desktop.
+Keyloom has a look of its own, described in its
+[design system](Design_System.md): a keyboard on a desk mat, with raised
+key caps, a stitched case, and hot pink kept for what is changed or live.
+The design is the same on every desktop, and Keyloom must work well on
+every major Linux desktop.
 
-- **Follow the platform's conventions.** Use the patterns the
-  guidelines describe, and the desktop's own colors, accent, and light
-  or dark appearance, not a look of Keyloom's own.
+- **Follow the design system.** New screens and controls use its colors,
+  type, shapes, and components, and keep its rules: one primary action per
+  screen, the accent only for what is changed or live, and advanced
+  options behind a step.
+- **Respect the user's appearance setting.** Keyloom follows the
+  desktop's light or dark preference, with a light and a dark palette of
+  its own.
 - **Prefer shared standards** (XDG portals, desktop entries, systemd user
   services) over anything specific to one desktop.
 - **Detect, then fall back.** Optional integrations are detected, and a
@@ -57,9 +62,9 @@ already use. It must work well on every major Linux desktop.
 
 Visual polish is part of a feature, not something added afterwards.
 
-- **Consistent, responsive, and accessible.** The patterns the
-  guidelines establish, readable contrast in light and dark, and an
-  interface that keeps up with the user.
+- **Consistent, responsive, and accessible.** The patterns the design
+  system establishes, readable contrast in light and dark (4.5:1 for
+  text), and an interface that keeps up with the user.
 - **Show the real keyboard.** Keyloom draws the user's keyboard as it
   actually is, so what is on screen matches what is under their hands.
 - **Thoughtful feedback.** Every action shows what happened and, when
@@ -98,9 +103,10 @@ Each principle shows up in the copy as well as in the product:
   Describe outcomes ("Caps Lock becomes Escape in your editor"), not
   mechanisms; xremap, YAML, and systemd belong in the credits and
   technical docs, not the pitch.
-- **Every desktop:** this principle shows in the product, not in the
-  copy. People should simply find that Keyloom works on their desktop,
-  without being told which desktops or toolkits are involved.
+- **Its own look, on every desktop:** this principle shows in the
+  product, not in the copy. People should simply find that Keyloom works
+  on their desktop, without being told which desktops or toolkits are
+  involved.
 - **Beautiful and delightful:** show, don't tell. Let current screenshots
   and recordings of the app carry it, rather than calling Keyloom
   beautiful.

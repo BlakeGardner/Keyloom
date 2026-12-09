@@ -20,20 +20,23 @@ short:
   everyday workflows approachable while preserving depth and control for
   users who want it. Avoid adding controls, settings, or steps without a
   clear user need.
-- **Feel at home on every desktop.** Follow the GNOME Human Interface
-  Guidelines in how the interface looks and behaves, and use the
-  desktop's own colors, accent, and appearance, not a look of Keyloom's
-  own. Changes and features must work across all major desktop
-  environments. Prefer shared desktop standards, detect optional
-  integration capabilities, and provide usable fallbacks when a desktop
-  does not support them. Do not make core workflows depend on a service
-  only one desktop provides. Consider compatibility beyond the
-  development desktop when implementing and validating changes, and
-  state any compatibility that could not be verified.
+- **Its own look, on every desktop.** Keyloom has a design of its own,
+  described in [docs/Design_System.md](docs/Design_System.md): follow its
+  colors, type, shapes, and components, keep the accent for what is
+  changed or live, and follow the desktop's light or dark preference
+  with Keyloom's own light and dark palettes. Changes and features must
+  work across all major desktop environments. Prefer shared desktop
+  standards, detect optional integration capabilities, and provide usable
+  fallbacks when a desktop does not support them. Do not make core
+  workflows depend on a service only one desktop provides. Consider
+  compatibility beyond the development desktop when implementing and
+  validating changes, and state any compatibility that could not be
+  verified.
 - **Make the interface beautiful and delightful.** Treat visual polish,
   consistency, responsiveness, accessibility, and thoughtful feedback as part
-  of feature quality. Follow the patterns the guidelines establish and use
-  purposeful details that help users understand and enjoy the application.
+  of feature quality. Follow the patterns the design system establishes and
+  use purposeful details that help users understand and enjoy the
+  application.
 
 ## Keep product documentation current
 
@@ -50,6 +53,11 @@ roadmap commitment.
   User-facing copy never mentions GPUI, Rust, or anything else about how
   Keyloom is built: the people Keyloom is for don't need to know which
   toolkit it was built with.
+- `docs/Design_System.md`: how the interface looks: colors, type,
+  shapes, components, and layout. `src/shell/theme.rs` and the widgets
+  follow it. When a change adds a color, a component, or a pattern, or
+  changes one, update it in the same change; the theme and this document
+  must agree.
 - `docs/Current_Features.md`: describe implemented capabilities and relevant
   limitations at the product level. Keep it accurate, but do not catalog every
   control behavior or presentation detail.

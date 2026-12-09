@@ -12,7 +12,8 @@ pkgrel=1
 pkgdesc="Visual keyboard customization for Linux"
 arch=('x86_64' 'aarch64')
 url="https://github.com/BlakeGardner/Keyloom"
-license=('GPL-3.0-only')
+# The built-in fonts (data/fonts) are under the SIL Open Font License.
+license=('GPL-3.0-only' 'OFL-1.1')
 # The window is drawn on the GPU through Vulkan, with the desktop's
 # fonts through fontconfig; Wayland and Vulkan are opened at run time.
 depends=('fontconfig' 'gcc-libs' 'glibc' 'hicolor-icon-theme' 'libxcb'
@@ -57,4 +58,6 @@ package() {
         "$pkgdir/usr/share/applications/io.github.blakegardner.Keyloom.desktop"
     install -Dm644 data/io.github.blakegardner.Keyloom.svg \
         "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.blakegardner.Keyloom.svg"
+    install -Dm644 -t "$pkgdir/usr/share/licenses/keyloom" \
+        data/fonts/SpaceGrotesk-OFL.txt data/fonts/JetBrainsMono-OFL.txt
 }

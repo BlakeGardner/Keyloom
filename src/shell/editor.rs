@@ -14,8 +14,8 @@ use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, Styled, div, px}
 
 use super::Shell;
 use super::widgets::{
-    Dialog, Tone, body, disabled_if, flat, footer, keycap, muted, plain, sends, separator,
-    suggested, toggle,
+    Dialog, Tone, body, disabled_if, flat, flat_danger, footer, keycap, muted, plain, sends,
+    separator, suggested, toggle,
 };
 use crate::app::{Message, Mode};
 use crate::model::{self, ACTION_GROUPS, MODS, auto_group, key_name, short};
@@ -306,9 +306,11 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         ("Restore original key", true)
     };
     let foot = footer(
-        [disabled_if(flat("restore-key", restore), !enabled)
-            .on_click(sends(cx, Message::ClearKey))
-            .into_any_element()],
+        [
+            disabled_if(flat_danger("restore-key", restore, cx), !enabled)
+                .on_click(sends(cx, Message::ClearKey))
+                .into_any_element(),
+        ],
         [suggested("done", "Done")
             .w(px(104.0))
             .on_click(sends(cx, Message::ClosePanel))

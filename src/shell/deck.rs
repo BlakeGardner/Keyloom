@@ -8,21 +8,33 @@ use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
-    Context, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement, ParentElement,
-    StatefulInteractiveElement, Styled, div, px,
+    AnyElement, BoxShadow, Context, ElementId, FontWeight, Hsla, InteractiveElement, IntoElement,
+    ParentElement, StatefulInteractiveElement, Styled, div, point, px,
 };
 
 use super::Shell;
+use super::theme::Palette;
 use super::widgets::{palette, sends};
 use crate::app::Message;
 use crate::model::{self, KeyCap, UNIT};
 use crate::xremap;
 
 /// The space between two caps at 100%, in pixels.
-const GAP: f32 = 5.0;
+const GAP: f32 = 6.0;
 
 /// The size of a cap's main legend at 100% zoom.
-const LEGEND_PX: f32 = 13.0;
+const LEGEND_PX: f32 = 12.0;
+
+/// How far a cap stands on its edge at 100% zoom: the cap is drawn this
+/// much shorter than its slot, with its underside showing below it.
+const EDGE_PX: f32 = 3.0;
+
+/// The rounding of a cap's corners at 100% zoom.
+const RADIUS_PX: f32 = 7.0;
+
+/// The group a cap's slot names, for the cap in it to answer the
+/// pointer over the whole slot.
+const CAP_GROUP: &str = "cap";
 
 /// How a cap stands in the application's state: what it shows and how
 /// it is marked.
@@ -133,6 +145,32 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .children(keys.iter().map(|key| cap(shell, key, scale, cx)))
 }
 
+/// The room the case takes around the deck on each side, in pixels:
+/// its border, its padding, the stitched seam, and the room inside it.
+pub const CASE_INSET: f32 = 1.0 + 10.0 + 2.0 + 14.0;
+
+/// The keyboard's case: a raised tray around the deck, seamed with a
+/// dashed stitch just inside its edge.
+pub fn case(deck: AnyElement, palette: &Palette) -> impl IntoElement + use<> {
+    div()
+        .flex_shrink_0()
+        .p(px(10.0))
+        .rounded(px(16.0))
+        .border_1()
+        .border_color(palette.border)
+        .bg(palette.case)
+        .shadow(palette.raised(4.0, palette.edge, true))
+        .child(
+            div()
+                .p(px(14.0))
+                .rounded(px(11.0))
+                .border_2()
+                .border_dashed()
+                .border_color(palette.stitch)
+                .child(deck),
+        )
+}
+
 /// One key of the deck, at its place in the design's geometry.
 fn cap(
     shell: &Shell,
@@ -143,42 +181,62 @@ fn cap(
     let face = face(shell, key);
     let palette = palette(cx);
     let colors = cx.theme().colors;
+    let key_font = cx.theme().mono_font_family.clone();
     let legend = LEGEND_PX * scale;
 
-    // The fill, border, and legend color of the cap's state.
-    let (bg, border, fg) = if face.pressed || face.held {
-        (palette.accent, palette.accent, palette.on_accent)
-    } else if face.job {
+    // A key pressed (in the tester) or held (for a layer) is sunk on
+    // its edge; one with a job of its own wears the accent.
+    let sunk = face.pressed || face.held;
+    let accented = sunk || face.mapped || face.job;
+    let (bg, border, fg, edge) = if accented {
         (
-            palette.accent_wash(0.24),
-            palette.accent_wash(0.6),
+            if sunk {
+                palette.remapped_hover
+            } else {
+                palette.remapped
+            },
             palette.accent,
-        )
-    } else if face.mapped {
-        (
-            palette.accent_wash(0.14),
-            palette.accent_wash(0.5),
-            palette.accent,
+            palette.accent_text,
+            palette.remapped_edge,
         )
     } else if face.inherited {
         (
             palette.surface_raised,
-            palette.accent_wash(0.25),
-            palette.accent_wash(0.6),
+            palette.accent_wash(0.45),
+            Hsla {
+                a: 0.8,
+                ..palette.accent_text
+            },
+            palette.edge,
         )
     } else {
         (
             palette.surface_raised,
-            palette.wash(0.12),
+            palette.border,
             colors.foreground,
+            palette.edge,
         )
     };
-    let border = if face.selected {
-        palette.accent
-    } else {
-        border
-    };
-    let emphasized = face.mapped || face.job || face.held || face.pressed;
+    let depth = if sunk { 1.0 } else { EDGE_PX } * scale.max(0.5);
+    let mut shadows = palette.raised(depth, edge, false);
+    if accented && !sunk {
+        shadows.push(BoxShadow {
+            color: palette.accent_wash(0.18),
+            offset: point(px(0.0), px(3.0 * scale)),
+            blur_radius: px(8.0 * scale),
+            spread_radius: px(0.0),
+            inset: false,
+        });
+    }
+    if face.selected {
+        shadows.push(BoxShadow {
+            color: palette.accent,
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(2.0),
+            inset: false,
+        });
+    }
     let long = face.main.chars().count() > 2;
     let opacity = if face.locked {
         0.35
@@ -187,45 +245,39 @@ fn cap(
     } else {
         1.0
     };
-    let hover_bg = if face.pressed || face.held {
-        palette.accent_hover
+    let (hover_bg, hover_border) = if accented {
+        (palette.remapped_hover, palette.accent_hover)
     } else {
-        palette.surface_hover
+        (palette.surface_hover, palette.stitch)
     };
     let name = model::key_name(key.code);
     let code = key.code;
-    let muted = colors.muted_foreground;
-    let quiet: Hsla = if emphasized {
-        Hsla { a: 0.75, ..fg }
-    } else {
-        muted
-    };
+    let quiet = colors.muted_foreground;
+    // Pressed, the cap travels down onto its edge. The slot that takes
+    // the press stays put, so the cap moving cannot carry it away from
+    // the pointer.
+    let travel = (EDGE_PX - 1.0) * scale;
+    let pressed_shadows = palette.raised(scale.max(0.5), edge, false);
 
-    div()
-        .id((ElementId::Name("cap".into()), code))
-        .test_support()
-        .absolute()
-        .left(px((key.gx + key.x * UNIT) * scale))
-        .top(px(key.y * UNIT * scale))
-        .w(px((key.w * UNIT - GAP) * scale))
-        .h(px((key.h * UNIT - GAP) * scale))
-        .rounded(px(0.5 * legend))
+    let cap = div()
+        .id((ElementId::Name("cap-face".into()), code))
+        .relative()
+        .top(px(if sunk { travel } else { 0.0 }))
+        .w_full()
+        .h(px((key.h * UNIT - GAP - EDGE_PX) * scale))
+        .rounded(px(RADIUS_PX * scale))
         .border_1()
         .border_color(border)
         .bg(bg)
+        .shadow(shadows)
         .text_color(fg)
-        .opacity(opacity)
-        .when(face.selected, |cap| {
-            cap.shadow(vec![gpui_kit::BoxShadow {
-                color: palette.accent_wash(0.3),
-                offset: gpui_kit::point(px(0.0), px(0.0)),
-                blur_radius: px(0.0),
-                spread_radius: px(0.23 * legend),
-                inset: false,
-            }])
+        .font_family(key_font)
+        .group_hover(CAP_GROUP, move |style| {
+            style.bg(hover_bg).border_color(hover_border)
         })
-        .hover(move |style| style.bg(hover_bg))
-        .cursor_pointer()
+        .group_active(CAP_GROUP, move |style| {
+            style.top(px(travel)).shadow(pressed_shadows.clone())
+        })
         .overflow_hidden()
         .flex()
         .flex_col()
@@ -244,7 +296,7 @@ fn cap(
             div()
                 .text_size(px(if long { 0.73 * legend } else { legend }))
                 .line_height(px(1.2 * legend))
-                .font_weight(if emphasized {
+                .font_weight(if accented {
                     FontWeight::SEMIBOLD
                 } else {
                     FontWeight::MEDIUM
@@ -298,7 +350,20 @@ fn cap(
                     .rounded_full()
                     .bg(Hsla { a: 0.55, ..fg }),
             )
-        })
+        });
+
+    div()
+        .id((ElementId::Name("cap".into()), code))
+        .test_support()
+        .group(CAP_GROUP)
+        .absolute()
+        .left(px((key.gx + key.x * UNIT) * scale))
+        .top(px(key.y * UNIT * scale))
+        .w(px((key.w * UNIT - GAP) * scale))
+        .h(px((key.h * UNIT - GAP) * scale))
+        .opacity(opacity)
+        .cursor_pointer()
+        .child(cap)
         .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
         .on_click(sends(cx, Message::SelectKey(code)))
 }

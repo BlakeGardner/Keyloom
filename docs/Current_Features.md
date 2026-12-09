@@ -46,9 +46,10 @@ first-run setup installs that unit and walks through the input permissions
 - Follows the desktop's light/dark preference through the XDG settings
   portal (GNOME, KDE, COSMIC, and any compositor with a portal backend),
   updating live when it changes.
-- Uses a green accent of its own on every desktop; adopting the
-  desktop's accent color is in
-  [Upcoming Features](Upcoming_Features.md).
+- Has a look of its own, the same on every desktop
+  ([Design_System.md](Design_System.md)): an indigo or lavender-white
+  palette for dark and light, a hot pink accent, and its own typefaces,
+  built in so they need not be installed.
 - Header with brand, profile switcher, view tabs (Keyboard / Tester /
   Shortcuts), remapping status, and access to setup and About. The
   remapping log, the window list, resetting all mappings, and removing

@@ -15,7 +15,9 @@ use gpui_kit::{
 };
 
 use super::Shell;
-use super::widgets::{body, caption, dot, heading, mono, muted, plain, spacer, text};
+use super::widgets::{
+    HEADER_BAR_HEIGHT, body, caption, dot, heading, mono, muted, plain, spacer, text,
+};
 use crate::app::log::{Health, LogWindow};
 use crate::app::window_list::WindowListView;
 use crate::app::{Message, SideWindow};
@@ -101,6 +103,7 @@ fn frame(
         .text_size(px(13.0))
         .child(
             TitleBar::new()
+                .h(HEADER_BAR_HEIGHT)
                 .on_close_window(sends(shell, main, closed(which)))
                 .child(
                     h_flex()
