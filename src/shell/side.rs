@@ -279,20 +279,18 @@ impl Render for LogView {
             .child(spacer());
         // Nothing read, nothing to show or copy.
         if any && !log.at_end {
-            toolbar = toolbar.child(plain("log-jump", "Jump to latest").on_click(sends(
+            toolbar = toolbar.child(plain("log-jump", "Jump to latest", cx).on_click(sends(
                 &shell,
                 main,
                 Message::LogJumpToEnd,
             )));
         }
         if any {
-            toolbar = toolbar.child(
-                plain("log-copy", if log.copied { "Copied" } else { "Copy" }).on_click(sends(
-                    &shell,
-                    main,
-                    Message::LogCopy,
-                )),
-            );
+            toolbar =
+                toolbar.child(
+                    plain("log-copy", if log.copied { "Copied" } else { "Copy" }, cx)
+                        .on_click(sends(&shell, main, Message::LogCopy)),
+                );
         }
 
         let said = log.banner().map(|said| {
@@ -315,7 +313,7 @@ impl Render for LogView {
             banner(cx)
                 .child(words)
                 .when(said.title.is_some(), |banner| {
-                    banner.child(plain("log-retry", "Try again").on_click(sends(
+                    banner.child(plain("log-retry", "Try again", cx).on_click(sends(
                         &shell,
                         main,
                         Message::LogRetry,
@@ -416,11 +414,14 @@ impl Render for ListView {
             .child(status(health, state, cx))
             .child(spacer());
         if !windows.is_empty() {
-            toolbar =
-                toolbar.child(
-                    plain("windows-copy", if view.copied { "Copied" } else { "Copy" })
-                        .on_click(sends(&shell, main, Message::WindowListCopy)),
-                );
+            toolbar = toolbar.child(
+                plain(
+                    "windows-copy",
+                    if view.copied { "Copied" } else { "Copy" },
+                    cx,
+                )
+                .on_click(sends(&shell, main, Message::WindowListCopy)),
+            );
         }
         // Where the rows come from, and which column remapping matches
         // on.

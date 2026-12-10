@@ -4,21 +4,24 @@
 //! and says what to do.
 
 use gpui_kit::base::TestTextExt;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::popover::Popover as Popup;
-use gpui_kit::component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     App, Context, Div, Entity, FontWeight, IntoElement, ParentElement, StatefulInteractiveElement,
     Styled, div, px,
 };
 
+use gpui_kit::assets::IconName;
+
 use super::Shell;
 use super::header::open_change;
+use super::icons::icon;
 use super::widgets::{
-    Tone, add_chip, chip, choice, eyebrow, flat, flat_danger, heading, keycap, menu, muted,
-    palette, sends, sends_to, separator,
+    Tone, add_chip, chip, choice, control, eyebrow, flat, flat_danger, heading, keycap, lit, menu,
+    muted, palette, sends, sends_to, separator,
 };
 use crate::app::{Message, Popover, View};
 use crate::keyboard;
@@ -27,9 +30,7 @@ use crate::keyboard;
 /// choice made.
 fn picker(id: &'static str, what: &str, chosen: &str, cx: &App) -> Button {
     let colors = cx.theme().colors;
-    Button::new(id)
-        .ghost()
-        .small()
+    control(id, cx)
         .dropdown_caret(true)
         .accessibility_label(chosen.to_owned())
         .child(
@@ -133,14 +134,10 @@ fn scopes(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .collect();
     let layer = app.layer.clone();
     let scope = app.app_scope.clone();
-    let mut toggle = |id: &'static str, label: &'static str, on: bool, message: Message| {
-        Button::new(id)
-            .ghost()
-            .small()
-            .label(label)
-            .selected(on)
-            .on_click(sends(cx, message))
-    };
+    let mut toggle =
+        |id: &'static str, name: IconName, label: &'static str, on: bool, message: Message| {
+            lit(control(id, cx).icon(icon(name)).label(label), on, cx).on_click(sends(cx, message))
+        };
 
     v_flex()
         .flex_1()
@@ -152,12 +149,14 @@ fn scopes(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .gap(px(10.0))
                 .child(toggle(
                     "layers",
+                    IconName::Layers,
                     "Layers",
                     app.layers_open,
                     Message::ToggleLayers,
                 ))
                 .child(toggle(
                     "applications",
+                    IconName::LayoutGrid,
                     "Applications",
                     app.apps_open,
                     Message::ToggleApps,
@@ -187,7 +186,7 @@ fn scopes(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             },
                         ))
                         .child(
-                            add_chip("add-layer", "+ New layer")
+                            add_chip("add-layer", "New layer")
                                 .on_click(sends(cx, Message::AddLayer)),
                         ),
                 )
@@ -216,7 +215,7 @@ fn scopes(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             },
                         ))
                         .child(
-                            add_chip("add-app", "+ Add application")
+                            add_chip("add-app", "Add application")
                                 .on_click(sends(cx, Message::AddAppScope)),
                         ),
                 )
@@ -428,7 +427,7 @@ mod tests {
     fn adding_a_layer(cx: &mut TestAppContext) -> Driver<'_> {
         let mut driver = Driver::start(cx);
         driver.press("Layers");
-        driver.press("+ New layer");
+        driver.press("New layer");
         driver
     }
 

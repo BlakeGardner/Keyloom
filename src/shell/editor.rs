@@ -8,14 +8,17 @@
 //! only sends a message.
 
 use gpui_kit::component::input::Input;
-use gpui_kit::component::{ActiveTheme, Selectable, Sizable, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Selectable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, Styled, div, px};
 
+use gpui_kit::assets::IconName;
+
 use super::Shell;
+use super::icons::icon;
 use super::widgets::{
-    Dialog, Tone, body, disabled_if, flat, flat_danger, footer, keycap, muted, plain, sends,
-    separator, suggested, toggle,
+    Dialog, Tone, body, control, disabled_if, flat, flat_danger, footer, keycap, lit, muted, plain,
+    sends, separator, suggested, toggle,
 };
 use crate::app::{Message, Mode};
 use crate::model::{self, ACTION_GROUPS, MODS, auto_group, key_name, short};
@@ -44,7 +47,7 @@ fn modifier_row(
                 .zip(held)
                 .enumerate()
                 .map(|(index, (name, on))| {
-                    toggle((id, index), *name, on).on_click(sends(cx, message(index)))
+                    toggle((id, index), *name, on, cx).on_click(sends(cx, message(index)))
                 }),
         )
 }
@@ -148,7 +151,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             .items_center()
             .gap(px(12.0))
             .child(
-                plain("normal-here", format!("Normal key {here}"))
+                plain("normal-here", format!("Normal key {here}"), cx)
                     .on_click(sends(cx, Message::NormalKeyHere)),
             )
             .child(muted(why, cx).flex_1())
@@ -156,23 +159,28 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
 
     // Search plus key recording, side by side.
     let capture = app.capture;
+    let muted_fg = cx.theme().colors.muted_foreground;
+    let mono = cx.theme().mono_font_family.clone();
     let finding = h_flex()
         .items_center()
         .gap(px(12.0))
         .child(
             Input::new(&shell.fields.query.state)
                 .id("search-field")
-                .small()
+                .prefix(div().text_color(muted_fg).child(icon(IconName::Search)))
                 .flex_1(),
         )
         .child(
-            plain(
-                "record-key",
-                if capture {
-                    "Cancel recording · Esc"
-                } else {
-                    "Record a key"
-                },
+            lit(
+                control("record-key", cx)
+                    .icon(icon(IconName::Keyboard))
+                    .label(if capture {
+                        "Cancel recording · Esc"
+                    } else {
+                        "Record a key"
+                    }),
+                capture,
+                cx,
             )
             .on_click(sends(cx, Message::SetCapture(!capture))),
         );
@@ -229,8 +237,10 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             } else {
                 action.to_owned()
             };
-            toggle(("action", index), label, is_active(action))
+            toggle(("action", index), label, is_active(action), cx)
                 .w(px(112.0))
+                .h(px(36.0))
+                .font_family(mono.clone())
                 .on_click(sends(cx, Message::PickAction(action.to_owned())))
                 .into_any_element()
         })
@@ -409,15 +419,17 @@ fn advanced_section(shell: &Shell, cx: &mut Context<Shell>) -> gpui_kit::Div {
                             .items_center()
                             .gap(px(12.0))
                             .child(body(format!("{from} → {to}")))
-                            .child(plain(("remove-combo", index), "Remove shortcut").on_click(
-                                sends(
-                                    cx,
-                                    Message::RemoveCombo {
-                                        group: *group,
-                                        rule: *rule_index,
-                                    },
+                            .child(
+                                plain(("remove-combo", index), "Remove shortcut", cx).on_click(
+                                    sends(
+                                        cx,
+                                        Message::RemoveCombo {
+                                            group: *group,
+                                            rule: *rule_index,
+                                        },
+                                    ),
                                 ),
-                            ))
+                            )
                     }),
             )
     });
@@ -441,7 +453,7 @@ fn advanced_section(shell: &Shell, cx: &mut Context<Shell>) -> gpui_kit::Div {
         ))
         .child(h_flex().gap(px(8.0)).children(modes.iter().enumerate().map(
             |(index, (label, mode))| {
-                toggle(("mode", index), *label, app.mode == *mode)
+                toggle(("mode", index), *label, app.mode == *mode, cx)
                     .on_click(sends(cx, Message::SetMode(*mode)))
             },
         )))
@@ -450,7 +462,7 @@ fn advanced_section(shell: &Shell, cx: &mut Context<Shell>) -> gpui_kit::Div {
         .child(
             h_flex().child(
                 disabled_if(
-                    toggle("swap", format!("Two-way swap · {swap}"), swapped),
+                    toggle("swap", format!("Two-way swap · {swap}"), swapped, cx),
                     tap.is_none(),
                 )
                 .on_click(sends(cx, Message::ToggleSwap)),

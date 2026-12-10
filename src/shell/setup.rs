@@ -3,6 +3,7 @@
 //! will take out again. What the pages say, and what their buttons do,
 //! is worked out in [`crate::app::setup_view`]; this lays it out.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::TestTextExt;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme, Disableable, h_flex, v_flex};
@@ -12,6 +13,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
+use super::icons::icon;
 use super::widgets::{
     Dialog, body, caption, code_block, destructive, disabled_if, dot, flat, heading, link, muted,
     palette, plain, row, sends, separator, spacer, suggested, title,
@@ -73,7 +75,7 @@ fn button(
     message: Option<Message>,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
-    let button = disabled_if(plain(id, label), message.is_none());
+    let button = disabled_if(plain(id, label, cx), message.is_none());
     match message {
         Some(message) => button.on_click(sends(cx, message)),
         None => button,
@@ -138,7 +140,7 @@ fn welcome(cx: &mut Context<Shell>) -> (String, Div, Div) {
         ));
     let buttons = h_flex()
         .gap(px(10.0))
-        .child(plain("setup-later", "Set up later").on_click(sends(cx, Message::SetupLater)))
+        .child(flat("setup-later", "Set up later").on_click(sends(cx, Message::SetupLater)))
         .child(spacer())
         .child(suggested("setup-start", "Start setup").on_click(sends(cx, Message::SetupContinue)));
     ("First-run setup".to_owned(), content, buttons)
@@ -193,9 +195,9 @@ fn step_page(setup: &Setup, step: Step, cx: &mut Context<Shell>) -> (String, Div
     let back = step.previous().map_or(SetupPage::Welcome, SetupPage::Step);
     let mut buttons = h_flex()
         .gap(px(10.0))
-        .child(plain("setup-later", "Set up later").on_click(sends(cx, Message::SetupLater)))
+        .child(flat("setup-later", "Set up later").on_click(sends(cx, Message::SetupLater)))
         .child(spacer())
-        .child(plain("setup-back", "Back").on_click(sends(cx, Message::SetupPage(back))));
+        .child(plain("setup-back", "Back", cx).on_click(sends(cx, Message::SetupPage(back))));
     // A second way on that leaves the system as it is, for a page that
     // puts a choice to the user.
     if let Some(keep) = view.keep {
@@ -226,7 +228,11 @@ fn finish(setup: &Setup, cx: &mut Context<Shell>) -> (String, Div, Div) {
                 .child(status_line(view.tone, step_name(step), cx))
                 .child(spacer())
                 .child(caption(view.status.clone(), cx))
-                .child(body("›").text_color(colors.muted_foreground))
+                .child(
+                    div()
+                        .text_color(colors.muted_foreground)
+                        .child(icon(IconName::ChevronRight)),
+                )
                 .on_click(sends(cx, Message::SetupPage(SetupPage::Step(step))))
                 .test_alt_text(format!("Go to {}", step_name(step)))
         }));
@@ -247,13 +253,13 @@ fn finish(setup: &Setup, cx: &mut Context<Shell>) -> (String, Div, Div) {
     let last = SetupPage::Step(Step::Service);
     let mut buttons = h_flex()
         .gap(px(10.0))
-        .child(plain("setup-back", "Back").on_click(sends(cx, Message::SetupPage(last))))
+        .child(plain("setup-back", "Back", cx).on_click(sends(cx, Message::SetupPage(last))))
         .child(spacer());
     // While something is left that the user can do, carrying on is the
     // way forward, and closing is the quiet alternative.
     buttons = match resume {
         Some(step) => buttons
-            .child(plain("setup-later", "Set up later").on_click(sends(cx, Message::SetupLater)))
+            .child(flat("setup-later", "Set up later").on_click(sends(cx, Message::SetupLater)))
             .child(
                 suggested("setup-continue", "Continue setup")
                     .on_click(sends(cx, Message::SetupPage(SetupPage::Step(step)))),
@@ -397,6 +403,7 @@ pub fn removal(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             plain(
                 "removal-copy",
                 if removal.copied { "Copied" } else { "Copy" },
+                cx,
             )
             .on_click(sends(cx, Message::RemovalCopy(commands))),
         );

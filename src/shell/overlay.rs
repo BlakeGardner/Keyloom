@@ -7,7 +7,7 @@ use gpui_kit::{AnyElement, Context, IntoElement, ParentElement, Styled, px};
 
 use super::Shell;
 use super::widgets::{
-    Dialog, body, caption, destructive, footer, link, muted, plain, sends, spacer, suggested, title,
+    Dialog, body, caption, destructive, flat, footer, link, muted, sends, spacer, suggested, title,
 };
 use crate::app::{Message, View};
 
@@ -16,7 +16,7 @@ use crate::app::{Message, View};
 pub fn confirmation(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let question = shell.app.confirmation()?;
     let mut right = vec![
-        plain("confirm-cancel", "Cancel")
+        flat("confirm-cancel", "Cancel")
             .on_click(sends(cx, question.no))
             .into_any_element(),
     ];
@@ -64,7 +64,7 @@ pub fn choosing_key(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement
             ))
             .footer(footer(
                 [],
-                [plain("choosing-cancel", "Cancel")
+                [flat("choosing-cancel", "Cancel")
                     .on_click(sends(cx, Message::CancelChooseKey))
                     .into_any_element()],
             ))

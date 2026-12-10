@@ -7,6 +7,7 @@
 //! interface's tests ([`super::testing`]) in a test build and costs
 //! nothing in any other.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::{ObservedTextElement, TestTextExt};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::scroll::ScrollableElement;
@@ -20,6 +21,7 @@ use gpui_kit::{
 };
 
 use super::Shell;
+use super::icons::icon;
 use super::theme::Palette;
 use crate::app::Message;
 
@@ -316,7 +318,11 @@ pub fn chip(
 
 /// The chip that adds one of whatever stands beside it.
 pub fn add_chip(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    Button::new(id).primary().small().label(label)
+    Button::new(id)
+        .primary()
+        .small()
+        .icon(icon(IconName::Plus))
+        .label(label)
 }
 
 /// A row of a picker: a name, quieter lines under it, and a check mark
@@ -374,13 +380,76 @@ pub fn row(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .hover(move |style| style.bg(hover))
 }
 
-/// A button that fills its row and looks like part of a menu.
-pub fn menu_item(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+/// The height of a control: a button, a picker, a toggle.
+const CONTROL_HEIGHT: f32 = 32.0;
+
+/// A control raised on its edge, by the design's tactile rule: the
+/// surface fill, a border, and a 2px edge under it.
+fn tactile(button: Button, cx: &App) -> Button {
+    let palette = palette(cx);
+    button
+        .outline()
+        .small()
+        .h(px(CONTROL_HEIGHT))
+        .px(px(12.0))
+        .bg(palette.surface_raised)
+        .shadow(palette.raised(2.0, palette.edge, false))
+}
+
+/// A control the rest of a button is built on: a picker, a toggle, a
+/// secondary action, raised on its edge.
+pub fn control(id: impl Into<ElementId>, cx: &App) -> Button {
+    tactile(Button::new(id), cx)
+}
+
+/// A square button that shows an icon, named for whoever cannot see
+/// it.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    name: IconName,
+    label: &'static str,
+    cx: &App,
+) -> Button {
+    tactile(Button::new(id), cx)
+        .icon(icon(name))
+        .w(px(CONTROL_HEIGHT + 2.0))
+        .h(px(CONTROL_HEIGHT + 2.0))
+        .px(px(0.0))
+        .accessibility_label(label)
+        .tooltip(label)
+}
+
+/// A row of a menu: an icon, when it has one, then its label, at the
+/// row's left. Whatever the caller adds after goes at its right.
+pub fn menu_item(
+    id: impl Into<ElementId>,
+    icon_name: Option<IconName>,
+    label: impl Into<SharedString>,
+    cx: &App,
+) -> Button {
+    let label: SharedString = label.into();
+    let muted = cx.theme().colors.muted_foreground;
     Button::new(id)
         .ghost()
         .w_full()
-        .justify_start()
-        .label(label)
+        .h(px(36.0))
+        .px(px(10.0))
+        .accessibility_label(label.clone())
+        .child(
+            h_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(10.0))
+                .items_center()
+                .child(
+                    div()
+                        .size(px(16.0))
+                        .flex_shrink_0()
+                        .text_color(muted)
+                        .children(icon_name.map(icon)),
+                )
+                .child(body(label)),
+        )
 }
 
 /// A quiet action: a flat button in a bar.
@@ -393,24 +462,55 @@ pub fn flat_danger(id: impl Into<ElementId>, label: impl Into<SharedString>, cx:
     flat(id, label).text_color(cx.theme().colors.danger)
 }
 
-/// A plain button: an outline, for the second-rank actions of a dialog.
-pub fn plain(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    Button::new(id).outline().small().label(label)
+/// A secondary action, raised on its edge: the second-rank actions of
+/// a dialog.
+pub fn plain(id: impl Into<ElementId>, label: impl Into<SharedString>, cx: &App) -> Button {
+    control(id, cx).label(label)
 }
 
 /// The one action a dialog suggests.
 pub fn suggested(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    Button::new(id).primary().small().label(label)
+    Button::new(id)
+        .primary()
+        .small()
+        .h(px(CONTROL_HEIGHT))
+        .px(px(14.0))
+        .label(label)
 }
 
 /// The action a dialog warns about.
 pub fn destructive(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
-    Button::new(id).danger().small().label(label)
+    Button::new(id)
+        .danger()
+        .small()
+        .h(px(CONTROL_HEIGHT))
+        .px(px(14.0))
+        .label(label)
 }
 
-/// A toggle: pressed while `on`.
-pub fn toggle(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Button {
-    Button::new(id).outline().small().label(label).selected(on)
+/// A toggle, raised on its edge: pressed, and marked in the accent,
+/// while `on`.
+pub fn toggle(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    cx: &App,
+) -> Button {
+    lit(control(id, cx).label(label), on, cx)
+}
+
+/// A raised control marked in the accent while `on`: it is open, or
+/// it is the one chosen. The kit's own selected look would be covered
+/// by the control's fill, so the colors are set here.
+pub fn lit(button: Button, on: bool, cx: &App) -> Button {
+    let palette = palette(cx);
+    button.selected(on).when(on, |button| {
+        button
+            .bg(palette.remapped)
+            .border_color(palette.accent)
+            .text_color(palette.accent_text)
+            .shadow(palette.raised(2.0, palette.remapped_edge, false))
+    })
 }
 
 /// An action that is there but cannot be taken right now.
@@ -538,6 +638,9 @@ impl Dialog {
     /// The dialog over the window, with the scrim behind it.
     pub fn render(self, cx: &mut Context<Shell>) -> impl IntoElement {
         let colors = cx.theme().colors;
+        let close = cx.listener(|this: &mut Shell, _: &ClickEvent, window, cx| {
+            this.escape(window, cx);
+        });
         let palette = palette(cx);
         let progress = self.progress;
         let scrim = Hsla {
@@ -563,16 +666,36 @@ impl Dialog {
                 panel.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
             })
             .child(
-                v_flex()
+                h_flex()
                     .flex_shrink_0()
-                    .gap(px(4.0))
-                    .px(px(24.0))
+                    .items_start()
+                    .gap(px(12.0))
+                    .pl(px(24.0))
+                    .pr(px(14.0))
                     .pt(px(18.0))
                     .pb(px(6.0))
-                    .child(text(self.title, 18.0).font_weight(FontWeight::SEMIBOLD))
-                    .children(
-                        self.subtitle
-                            .map(|subtitle| muted(subtitle, cx).text_size(px(13.5))),
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(4.0))
+                            .child(text(self.title, 18.0).font_weight(FontWeight::SEMIBOLD))
+                            .children(
+                                self.subtitle
+                                    .map(|subtitle| muted(subtitle, cx).text_size(px(13.5))),
+                            ),
+                    )
+                    // The close button does what Escape and a press on the
+                    // shade do.
+                    .child(
+                        Button::new(ElementId::Name(format!("{}-close", self.id).into()))
+                            .ghost()
+                            .small()
+                            .icon(icon(IconName::Close))
+                            .text_color(colors.muted_foreground)
+                            .accessibility_label("Close dialog")
+                            .tooltip("Close · Esc")
+                            .on_click(close),
                     ),
             )
             .child(

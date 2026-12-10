@@ -12,8 +12,11 @@ use gpui_kit::{
     ParentElement, StatefulInteractiveElement, Styled, div, px,
 };
 
+use gpui_kit::assets::IconName;
+
 use super::Shell;
 use super::header::open_change;
+use super::icons::icon;
 use super::widgets::{
     Dialog, Pill, body, choice, disabled_if, eyebrow, flat_danger, footer, heading, menu, muted,
     palette, pill, plain, row, sends, sends_to, separator, suggested, text, title, toggle,
@@ -43,8 +46,28 @@ fn chord_pills(chord: &Chord, cx: &App) -> Div {
     pills
 }
 
+/// What a rule does, drawn the way the page draws one: Ctrl C turned
+/// into Ctrl Shift C, as a terminal would want it.
+fn example_rule(cx: &App) -> gpui_kit::Div {
+    h_flex()
+        .items_center()
+        .gap(px(6.0))
+        .child(pill("Ctrl", Pill::Modifier, cx))
+        .child(pill("C", Pill::Key, cx))
+        .child(
+            text("→", 16.0)
+                .text_color(palette(cx).accent_text)
+                .px(px(6.0)),
+        )
+        .child(pill("Ctrl", Pill::Modifier, cx))
+        .child(pill("Shift", Pill::Modifier, cx))
+        .child(pill("C", Pill::Key, cx))
+}
+
 fn new_group_button(id: &'static str, cx: &mut Context<Shell>) -> Button {
-    suggested(id, "+ New group").on_click(sends(cx, Message::AddGroup))
+    suggested(id, "New group")
+        .icon(icon(IconName::Plus))
+        .on_click(sends(cx, Message::AddGroup))
 }
 
 /// The page: the heading, then the groups or what stands in for them.
@@ -71,7 +94,10 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
             .items_start()
             .gap(px(12.0))
             .child(titles)
-            .child(new_group_button("new-group", cx)),
+            // With no groups, the one way to start is the empty page's.
+            .when(!groups.is_empty(), |heading| {
+                heading.child(new_group_button("new-group", cx))
+            }),
     );
 
     if groups.is_empty() {
@@ -82,6 +108,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .gap(px(12.0))
                 .mt(px(64.0))
                 .mb(px(56.0))
+                .child(example_rule(cx).mb(px(8.0)))
                 .child(heading("No shortcut rules in this profile"))
                 .child(
                     muted(
@@ -162,6 +189,7 @@ fn group_card(shell: &Shell, index: usize, cx: &mut Context<Shell>) -> impl Into
                 ("group-enabled", index),
                 if group.enabled { "Enabled" } else { "Paused" },
                 group.enabled,
+                cx,
             )
             .on_click(sends(cx, Message::ToggleGroup(index))),
         );
@@ -224,7 +252,9 @@ fn group_card(shell: &Shell, index: usize, cx: &mut Context<Shell>) -> impl Into
             .border_1()
             .border_dashed()
             .border_color(colors.border)
-            .child(body("+ Add shortcut").text_color(colors.muted_foreground))
+            .text_color(colors.muted_foreground)
+            .child(icon(IconName::Plus))
+            .child(body("Add shortcut"))
             .on_click(sends(
                 cx,
                 Message::EditRule {
@@ -308,7 +338,7 @@ pub fn rule_editor(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement>
         let record = if recording {
             suggested(("record", index), "Listening…")
         } else {
-            plain(("record", index), "Record")
+            plain(("record", index), "Record", cx)
         }
         .on_click(sends(
             cx,
@@ -417,7 +447,7 @@ pub fn rule_editor(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement>
             .body(eyebrow("Group behaviour", cx))
             .body(
                 h_flex().child(
-                    toggle("any-mod", "Ignore modifiers · any held", group.any_mod)
+                    toggle("any-mod", "Ignore modifiers · any held", group.any_mod, cx)
                         .on_click(sends(cx, Message::ToggleAnyMod)),
                 ),
             )
@@ -517,14 +547,14 @@ mod tests {
     fn a_group(cx: &mut TestAppContext) -> Driver<'_> {
         let mut driver = Driver::start(cx);
         driver.press("Shortcuts");
-        driver.press("+ New group");
+        driver.press("New group");
         driver
     }
 
     /// A group with Super+C recorded as Ctrl+Shift+C, its editor open.
     fn a_recorded_shortcut(cx: &mut TestAppContext) -> Driver<'_> {
         let mut driver = a_group(cx);
-        driver.press("+ Add shortcut");
+        driver.press("Add shortcut");
         // The editor opens listening for what is pressed.
         driver.deliver(down(evdev::KeyCode::KEY_LEFTMETA));
         driver.deliver(down(evdev::KeyCode::KEY_C));
@@ -552,7 +582,7 @@ mod tests {
             "Shortcuts",
             "No shortcut rules in this profile",
             "Shortcut rules turn one combination into another, optionally only inside a chosen application.",
-            "+ New group",
+            "New group",
         ]);
         assert!(!driver.shows("Applies to"), "there is no deck to scope");
     }
@@ -568,7 +598,7 @@ mod tests {
             "All applications",
             "0 rules",
             "Enabled",
-            "+ Add shortcut",
+            "Add shortcut",
         ]);
         assert!(!driver.shows("No shortcut rules in this profile"));
 
@@ -581,7 +611,7 @@ mod tests {
     fn a_shortcut_is_recorded_side_by_side(cx: &mut TestAppContext) {
         let mut driver = a_group(cx);
 
-        driver.press("+ Add shortcut");
+        driver.press("Add shortcut");
         driver.expect_shown(&[
             "When I press",
             "Send instead",

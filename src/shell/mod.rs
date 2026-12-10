@@ -12,6 +12,7 @@ mod deck;
 mod editor;
 mod header;
 mod host;
+mod icons;
 mod overlay;
 mod picker;
 mod remaps;
@@ -81,7 +82,7 @@ pub fn run() -> ExitCode {
         quits_on_close: true,
     };
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(icons::Assets)
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             theme::apply(gpui_kit::component::theme::ThemeMode::Dark, cx);
@@ -787,10 +788,12 @@ impl Shell {
                     .when(view_remaps, |page| {
                         page.child(
                             h_flex().w_full().justify_end().child(
-                                Button::new("view-remaps")
-                                    .outline()
-                                    .small()
+                                widgets::control("view-remaps", cx)
+                                    .icon(icons::icon(gpui_kit::assets::IconName::List))
                                     .label(remaps_label)
+                                    .child(div().text_color(colors.muted_foreground).child(
+                                        icons::icon(gpui_kit::assets::IconName::ChevronRight),
+                                    ))
                                     .on_click(widgets::sends(cx, Message::OpenRemaps)),
                             ),
                         )

@@ -18,6 +18,8 @@ use super::widgets::{palette, sends};
 use crate::app::Message;
 use crate::model::{self, KeyCap, UNIT};
 use crate::xremap;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable};
 
 /// The space between two caps at 100%, in pixels.
 const GAP: f32 = 6.0;
@@ -304,7 +306,16 @@ fn cap(
                 .whitespace_nowrap()
                 .max_w_full()
                 .truncate()
-                .child(face.main.clone())
+                .map(|main| match line_icon(&face.main) {
+                    // Backspace and Enter are drawn as line icons the size
+                    // of a legend; the text stays, for tests and listeners.
+                    Some(name) => main
+                        .h(px(1.2 * legend))
+                        .flex()
+                        .items_center()
+                        .child(Icon::new(name).with_size(px(1.25 * legend))),
+                    None => main.child(face.main.clone()),
+                })
                 .test_text(face.main),
         )
         .children(face.sub.map(|sub| {
@@ -375,6 +386,16 @@ fn shortcut_badge(shortcuts: usize) -> String {
         format!("{shortcuts}⌘")
     } else {
         "⌘".to_owned()
+    }
+}
+
+/// The line icon a legend is drawn as, when it is one of the symbols
+/// the design draws that way: Backspace's and Enter's.
+fn line_icon(legend: &str) -> Option<IconName> {
+    match legend {
+        "⌫" => Some(IconName::Delete),
+        "⏎" => Some(IconName::CornerDownLeft),
+        _ => None,
     }
 }
 

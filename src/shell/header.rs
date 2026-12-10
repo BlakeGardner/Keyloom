@@ -14,10 +14,13 @@ use gpui_kit::{
     Styled, Window, div, px,
 };
 
+use gpui_kit::assets::IconName;
+
 use super::Shell;
+use super::icons::icon;
 use super::widgets::{
-    HEADER_BAR_HEIGHT, body, caption, choice, eyebrow, menu, menu_item, palette, sends, sends_to,
-    separator,
+    HEADER_BAR_HEIGHT, body, caption, choice, control, eyebrow, icon_button, menu, menu_item,
+    palette, sends, sends_to, separator,
 };
 use crate::app::{Message, Popover, Tone, View};
 use crate::zoom::Step;
@@ -60,9 +63,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
 
     let profiles = Popup::new("profiles-popover")
         .trigger(
-            Button::new("profile")
-                .ghost()
-                .small()
+            control("profile", cx)
                 .label(app.profile_name().to_owned())
                 .dropdown_caret(true)
                 .tooltip(
@@ -89,14 +90,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         }));
 
     let main_menu = Popup::new("menu-popover")
-        .trigger(
-            Button::new("menu")
-                .ghost()
-                .small()
-                .label("☰")
-                .accessibility_label("Main Menu")
-                .tooltip("Main Menu"),
-        )
+        .trigger(icon_button("menu", IconName::Menu, "Main Menu", cx))
         .open(app.popover == Some(Popover::Menu))
         .on_open_change(open_change(&this, Popover::Menu))
         .content({
@@ -123,6 +117,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                             .child("Keyloom")
                             .test_text("Keyloom"),
                     )
+                    .child(div().w(px(1.0)).h(px(18.0)).bg(cx.theme().colors.border))
                     .child(profiles),
             )
             .child(views)
@@ -155,9 +150,14 @@ fn status(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .rounded_full()
         .bg(dot)
         .when(tone == Tone::Idle, |dot| dot.opacity(0.5));
+    let palette = palette(cx);
     let mut button = Button::new("status")
         .outline()
         .small()
+        .h(px(30.0))
+        .px(px(12.0))
+        .rounded_full()
+        .bg(palette.surface_raised)
         .child(h_flex().items_center().gap(px(7.0)).child(dot).child(label))
         .accessibility_label(label);
     match press {
@@ -274,9 +274,9 @@ fn main_menu(shell: &Entity<Shell>, cx: &mut App) -> Div {
     let fit = app.fit_percent();
     let zoom_label = app.zoom.label();
     let steps = [
-        (Step::Out, "−", "Zoom out"),
-        (Step::Reset, "", "Fit to the window"),
-        (Step::In, "+", "Zoom in"),
+        (Step::Out, Some(IconName::Minus), "Zoom out"),
+        (Step::Reset, None, "Fit to the window"),
+        (Step::In, Some(IconName::Plus), "Zoom in"),
     ];
     let can_step: Vec<bool> = steps
         .iter()
@@ -286,6 +286,7 @@ fn main_menu(shell: &Entity<Shell>, cx: &mut App) -> Div {
     let troubleshooting = app.menu_troubleshooting;
     let tools = app.troubleshooting_tools();
     let palette = palette(cx);
+    let muted = palette.muted;
 
     menu(280.0)
         .when(zooms, |items| {
@@ -299,57 +300,74 @@ fn main_menu(shell: &Entity<Shell>, cx: &mut App) -> Div {
                         .child(
                             h_flex()
                                 .items_center()
-                                .gap(px(6.0))
+                                .gap(px(10.0))
+                                .child(div().text_color(muted).child(icon(IconName::ZoomIn)))
                                 .child(body("Keyboard zoom").flex_1())
                                 .children(steps.iter().zip(can_step).enumerate().map(
-                                    |(index, ((step, label, tooltip), enabled))| {
-                                        let label = if *step == Step::Reset {
-                                            zoom_label.clone()
-                                        } else {
-                                            (*label).to_owned()
-                                        };
-                                        Button::new(("zoom", index))
+                                    |(index, ((step, glyph, tooltip), enabled))| {
+                                        let button = Button::new(("zoom", index))
                                             .ghost()
                                             .small()
-                                            .child(body(label))
                                             .accessibility_label(*tooltip)
                                             .tooltip(*tooltip)
                                             .disabled(!enabled)
-                                            .on_click(sends_to(shell, Message::Zoom(*step)))
+                                            .on_click(sends_to(shell, Message::Zoom(*step)));
+                                        match glyph {
+                                            Some(glyph) => button.icon(icon(*glyph)),
+                                            // The zoom itself, in a well: pressing it
+                                            // fits the keyboard to the window again.
+                                            None => button
+                                                .outline()
+                                                .min_w(px(52.0))
+                                                .bg(palette.inset)
+                                                .font_family(cx.theme().mono_font_family.clone())
+                                                .child(body(zoom_label.clone())),
+                                        }
                                     },
                                 )),
                         )
-                        .child(caption("Ctrl+scroll on the keys, or Ctrl and + − 0", cx)),
+                        .child(
+                            caption("Ctrl+scroll on the keys, or Ctrl and + − 0", cx).pl(px(26.0)),
+                        ),
                 )
                 .child(separator().my(px(4.0)))
         })
         .child(
-            menu_item("menu-setup", "Set up remapping")
+            menu_item("menu-setup", Some(IconName::Wrench), "Set up remapping", cx)
                 .on_click(sends_to(shell, Message::MenuShowSetup)),
         )
         .child(
-            menu_item("menu-about", "About Keyloom").on_click(sends_to(shell, Message::MenuAbout)),
+            menu_item("menu-about", Some(IconName::Info), "About Keyloom", cx)
+                .on_click(sends_to(shell, Message::MenuAbout)),
         )
+        .child(separator().my(px(4.0)))
         .child(
-            menu_item("menu-troubleshooting", "Troubleshooting")
-                .text_color(if troubleshooting {
-                    palette.fg
-                } else {
-                    palette.muted
-                })
-                .on_click(sends_to(shell, Message::MenuTroubleshooting)),
+            menu_item(
+                "menu-troubleshooting",
+                Some(IconName::LifeBuoy),
+                "Troubleshooting",
+                cx,
+            )
+            .text_color(if troubleshooting { palette.fg } else { muted })
+            .child(div().text_color(muted).child(icon(if troubleshooting {
+                IconName::ChevronDown
+            } else {
+                IconName::ChevronRight
+            })))
+            .on_click(sends_to(shell, Message::MenuTroubleshooting)),
         )
         .when(troubleshooting, |items| {
             items.child(
                 v_flex()
                     .gap(px(2.0))
-                    .pl(px(12.0))
+                    .pl(px(26.0))
                     .children(
                         tools
                             .into_iter()
                             .enumerate()
                             .map(|(index, (name, message))| {
-                                menu_item(("tool", index), name).on_click(sends_to(shell, message))
+                                menu_item(("tool", index), None, name, cx)
+                                    .on_click(sends_to(shell, message))
                             }),
                     ),
             )

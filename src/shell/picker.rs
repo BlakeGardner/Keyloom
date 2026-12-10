@@ -11,8 +11,8 @@ use gpui_kit::{
 };
 
 use super::widgets::{
-    Dialog, body, caption, check_mark, disabled_if, eyebrow, footer, heading, muted, plain, row,
-    sends, suggested,
+    Dialog, body, caption, check_mark, disabled_if, eyebrow, flat, footer, heading, muted, plain,
+    row, sends, suggested,
 };
 use super::{Shell, host};
 use crate::app::{Message, Picker, PickerTarget};
@@ -49,7 +49,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                 .small()
                 .flex_1(),
         )
-        .child(plain("add-custom", "Add").on_click(sends(cx, Message::PickerAddCustom)));
+        .child(plain("add-custom", "Add", cx).on_click(sends(cx, Message::PickerAddCustom)));
 
     let names: Vec<&str> = picker.chosen.iter().map(|app| app.name.as_str()).collect();
     let chosen = if names.is_empty() {
@@ -60,7 +60,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     let foot = footer(
         [chosen.flex_1().into_any_element()],
         [
-            plain("picker-cancel", "Cancel")
+            flat("picker-cancel", "Cancel")
                 .on_click(sends(cx, Message::PickerCancel))
                 .into_any_element(),
             disabled_if(
@@ -259,7 +259,7 @@ mod tests {
     fn picking(cx: &mut TestAppContext) -> Driver<'_> {
         let mut driver = Driver::start(cx);
         driver.press("Applications");
-        driver.press("+ Add application");
+        driver.press("Add application");
         driver.expect_shown(&["Add an application", "Looking for applications…"]);
         // A test asks the desktop nothing: its answer is delivered.
         driver.deliver(Message::AppsCatalog(catalog()));
@@ -357,7 +357,7 @@ mod tests {
         assert!(driver.app(|app| app.picker.is_none()));
         assert!(!driver.shows("Add an application"));
 
-        driver.press("+ Add application");
+        driver.press("Add application");
         driver.escape();
         assert!(driver.app(|app| app.picker.is_none()));
         assert!(driver.app(|app| app.app_scopes().is_empty()));

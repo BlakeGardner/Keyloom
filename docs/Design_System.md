@@ -214,6 +214,15 @@ corners, JetBrains Mono. Used for shortcut hints ("Ctrl + scroll") and in
 remap lists ("Caps Lock → Escape"). A remapped target chip takes the pink
 outline and text.
 
+### Icons
+Line icons from Lucide, as GPUI Kit ships them, at 16px in the muted
+colour beside a label, or in the text colour on their own. They lead a
+control's label (Layers, Applications, Record a key), mark menu rows,
+and stand alone only in square icon buttons with a tooltip (the menu,
+a dialog's close ×). On keycaps only Backspace and Enter use them.
+The kit embeds the icons its components need; `src/shell/icons.rs`
+embeds the rest by name, so a new icon is added there.
+
 ### Toasts
 A pill-shaped surface toast, centred near the bottom, with an optional quiet
 action ("Group added · Undo").

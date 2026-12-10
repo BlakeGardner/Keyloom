@@ -72,7 +72,7 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
         .items_center()
         .gap(px(12.0))
         .child(
-            plain("choose-key", "Remap a key that isn't shown…")
+            plain("choose-key", "Remap a key that isn't shown…", cx)
                 .on_click(sends(cx, Message::ChooseKey)),
         )
         .child(

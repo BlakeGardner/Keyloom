@@ -47,7 +47,7 @@ impl Camera {
         let platform = gpui_kit::platform::current_platform(true);
         let mut cx = HeadlessAppContext::with_platform(
             platform.text_system(),
-            Arc::new(gpui_kit::assets::Assets),
+            Arc::new(super::icons::Assets),
             gpui_kit::platform::current_headless_renderer,
         );
         cx.update(gpui_kit::init);
