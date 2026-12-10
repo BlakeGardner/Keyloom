@@ -80,7 +80,6 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
 
     let views = TabBar::new("views")
         .segmented()
-        .small()
         .selected_index(selected)
         .children(VIEWS.map(|(_, label)| label))
         .on_click(cx.listener(|this, index: &usize, window, cx| {

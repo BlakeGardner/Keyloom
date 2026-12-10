@@ -28,7 +28,7 @@ use crate::app::Message;
 /// The height of a window's header bar, its bottom border included:
 /// taller than the kit's own title bar, so the controls in it have room
 /// around them.
-pub const HEADER_BAR_HEIGHT: Pixels = px(47.0);
+pub const HEADER_BAR_HEIGHT: Pixels = px(56.0);
 
 /// The room a dialog leaves under it for the toast, which is drawn
 /// over the dialog's shade and must not cover the dialog's footer.
