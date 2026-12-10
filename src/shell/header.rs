@@ -577,5 +577,14 @@ mod tests {
 
         assert!(driver.app(|app| app.about_open));
         driver.expect_shown(&["Keyloom", &format!("Version {}", env!("CARGO_PKG_VERSION"))]);
+
+        // The footer's Close and the dialog's own close button are
+        // separate controls: each closes the dialog.
+        driver.press("Close");
+        assert!(!driver.app(|app| app.about_open));
+        driver.press("Main Menu");
+        driver.press("About Keyloom");
+        driver.press("Close dialog");
+        assert!(!driver.app(|app| app.about_open));
     }
 }

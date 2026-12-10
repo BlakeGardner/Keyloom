@@ -686,9 +686,11 @@ impl Dialog {
                             ),
                     )
                     // The close button does what Escape and a press on the
-                    // shade do.
+                    // shade do. Its id is not `{id}-close`, which a
+                    // dialog's own Close button may already use: two
+                    // controls sharing an id share their state.
                     .child(
-                        Button::new(ElementId::Name(format!("{}-close", self.id).into()))
+                        Button::new(ElementId::Name(format!("{}-dismiss", self.id).into()))
                             .ghost()
                             .small()
                             .icon(icon(IconName::Close))
