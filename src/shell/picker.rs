@@ -10,11 +10,11 @@ use gpui_kit::{
     Styled, div, img, px,
 };
 
+use super::Shell;
 use super::widgets::{
     Dialog, body, caption, check_mark, disabled_if, eyebrow, flat, footer, heading, muted, plain,
     row, sends, suggested,
 };
-use super::{Shell, host};
 use crate::app::{Message, Picker, PickerTarget};
 use crate::apps;
 
@@ -190,19 +190,20 @@ fn app_row(
         },
         |scope| format!("already in {scope}"),
     );
-    let icon = known
-        .icon
-        .as_ref()
-        .and_then(|icon| host::icon_file(icon, 20))
-        .map(|path| img(path).size(px(20.0)).flex_shrink_0().into_any_element())
-        .unwrap_or_else(|| {
-            div()
-                .size(px(20.0))
-                .flex_shrink_0()
-                .rounded(px(5.0))
-                .bg(colors.secondary)
-                .into_any_element()
-        });
+    // The host found the icon's file when it listed the applications.
+    let icon = match &known.icon {
+        Some(apps::Icon::Path(path)) => Some(path.clone()),
+        Some(apps::Icon::Name(_)) | None => None,
+    }
+    .map(|path| img(path).size(px(20.0)).flex_shrink_0().into_any_element())
+    .unwrap_or_else(|| {
+        div()
+            .size(px(20.0))
+            .flex_shrink_0()
+            .rounded(px(5.0))
+            .bg(colors.secondary)
+            .into_any_element()
+    });
     let dim = elsewhere.is_some();
     row(id, cx)
         .child(icon)

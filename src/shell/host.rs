@@ -27,17 +27,32 @@ pub fn host() -> Host {
 /// those that are applications, not hidden, and meant for this desktop.
 /// The user's own entries come first, and an entry replaces any later
 /// one of the same id.
+///
+/// Each icon is found here, once, as the file the picker draws: finding
+/// one asks the desktop for its icon theme, too slow to do as the list
+/// is drawn.
 pub fn installed_apps() -> Vec<KnownApp> {
     let locales = fde::get_languages_from_env();
     let desktop = fde::current_desktop().unwrap_or_default();
+    let theme = freedesktop_icons::default_theme_gtk();
     let mut seen = std::collections::HashSet::new();
     fde::Iter::new(fde::default_paths())
         .entries(Some(&locales))
         .filter(|entry| shown_in_menus(entry, &desktop))
         .filter(|entry| seen.insert(entry.id().to_owned()))
         .filter_map(|entry| known_app(&entry, &locales))
+        .map(|mut app| {
+            app.icon = app
+                .icon
+                .and_then(|icon| icon_file(&icon, PICKER_ICON_SIZE, theme.as_deref()))
+                .map(Icon::Path);
+            app
+        })
         .collect()
 }
+
+/// The size the picker draws an application's icon at, in pixels.
+const PICKER_ICON_SIZE: u16 = 20;
 
 /// Whether an entry is one the menus would show on this desktop.
 fn shown_in_menus(entry: &fde::DesktopEntry, desktop: &[String]) -> bool {
@@ -106,15 +121,14 @@ fn open_url(url: String) -> BoxFuture<'static, bool> {
     })
 }
 
-/// The file of an icon named by a desktop entry, in the desktop's icon
-/// theme or the ones it falls back to, at about `size` pixels.
-pub fn icon_file(icon: &Icon, size: u16) -> Option<PathBuf> {
+/// The file of an icon named by a desktop entry, in the icon theme
+/// `theme` or the ones it falls back to, at about `size` pixels.
+fn icon_file(icon: &Icon, size: u16, theme: Option<&str>) -> Option<PathBuf> {
     match icon {
         Icon::Path(path) => path.is_file().then(|| path.clone()),
         Icon::Name(name) => {
-            let theme = freedesktop_icons::default_theme_gtk();
             let mut lookup = freedesktop_icons::lookup(name).with_size(size).with_cache();
-            if let Some(theme) = &theme {
+            if let Some(theme) = theme {
                 lookup = lookup.with_theme(theme);
             }
             lookup.find()
@@ -150,6 +164,24 @@ mod tests {
         assert_eq!(app.app.name, "Example");
         assert_eq!(app.app.aliases, ["example-x11"]);
         assert_eq!(app.icon, Some(Icon::Name("example-icon".to_owned())));
+    }
+
+    #[test]
+    fn an_icon_given_as_a_file_is_used_only_when_the_file_is_there() {
+        let dir = std::env::temp_dir().join(format!("keyloom-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("the folder is made");
+        let there = dir.join("app.png");
+        std::fs::write(&there, b"").expect("the file is written");
+
+        assert_eq!(
+            icon_file(&Icon::Path(there.clone()), PICKER_ICON_SIZE, None),
+            Some(there)
+        );
+        assert_eq!(
+            icon_file(&Icon::Path(dir.join("gone.png")), PICKER_ICON_SIZE, None),
+            None
+        );
+        std::fs::remove_dir_all(&dir).expect("the folder is removed");
     }
 
     #[test]
