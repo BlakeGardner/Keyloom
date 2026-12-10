@@ -535,20 +535,27 @@ impl Shell {
 
         // A side window goes when the application no longer has it,
         // however that came about: closed from its own title bar, or
-        // by the application.
-        if self.app.log.is_none()
-            && let Some(beside) = self.log_window.take()
-        {
-            let _ = beside
-                .handle
-                .update(cx, |_, window, _| window.remove_window());
-        }
-        if self.app.window_list.is_none()
-            && let Some(beside) = self.list_window.take()
-        {
-            let _ = beside
-                .handle
-                .update(cx, |_, window, _| window.remove_window());
+        // by the application. It is removed once this update is done:
+        // a press in that window is still being handled, and a window
+        // busy with a press cannot be removed from outside it.
+        let gone = [
+            self.app
+                .log
+                .is_none()
+                .then(|| self.log_window.take())
+                .flatten()
+                .map(|beside| beside.handle),
+            self.app
+                .window_list
+                .is_none()
+                .then(|| self.list_window.take())
+                .flatten()
+                .map(|beside| beside.handle),
+        ];
+        for handle in gone.into_iter().flatten() {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, _| window.remove_window());
+            });
         }
     }
 

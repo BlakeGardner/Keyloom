@@ -575,6 +575,56 @@ impl<'a> Driver<'a> {
         self.settle();
     }
 
+    /// Scroll the window titled `title` by `down` pixels (negative to
+    /// scroll back) over the control showing `over`, as a mouse wheel
+    /// does, and draw it.
+    #[track_caller]
+    pub fn scroll_in(&mut self, title: &str, over: &str, down: f32) {
+        let drawn = self.drawn_in(title);
+        let at = drawn
+            .iter()
+            .find(|control| control.text == over)
+            .unwrap_or_else(|| panic!("{title:?} shows no {over:?}"))
+            .center();
+        let handle = self.side_window(title).expect("the window was just read");
+        let _ = self.cx.update_window(handle, |_, window, cx| {
+            let modifiers = window.modifiers();
+            window.dispatch_event(
+                ScrollEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(point(px(0.0), px(-down))),
+                    modifiers,
+                    ..Default::default()
+                }
+                .to_platform_input(),
+                cx,
+            );
+        });
+        // The test platform has no frame loop: draw the frame the
+        // scroll asked for, and run what waited on it.
+        let _ = self.cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.simulate_next_frame(cx);
+        });
+        self.settle();
+    }
+
+    /// Send `message` to the shell from inside the window titled
+    /// `title`, as a press on one of its controls does: while that
+    /// window is busy handling the press.
+    #[track_caller]
+    pub fn send_from_window(&mut self, title: &str, message: Message) {
+        let handle = self
+            .side_window(title)
+            .unwrap_or_else(|| panic!("no window titled {title:?} is open"));
+        let shell = self.shell.clone();
+        let main = self.window.into();
+        let _ = self.cx.update_window(handle, |_, _, cx| {
+            Shell::send(&shell, main, message, cx);
+        });
+        self.settle();
+    }
+
     /// Close the window titled `title`, as the desktop does when its
     /// close button is pressed.
     #[track_caller]

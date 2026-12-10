@@ -342,7 +342,9 @@ impl Render for LogView {
                 .overflow_y_scroll()
                 .track_scroll(&self.scroll)
                 .vertical_scrollbar(&self.scroll)
-                .on_scroll(cx.listener(|this, _, window, cx| {
+                // Where the list ended up is known once the next frame
+                // has laid it out, which asking for it schedules.
+                .on_scroll(cx.listener(|_, _, window, cx| {
                     cx.on_next_frame(window, |this, _, cx| {
                         let at_end = this.scrolled_to_end();
                         if this.at_end != at_end {
@@ -352,8 +354,6 @@ impl Render for LogView {
                             }
                         }
                     });
-                    let _ = this;
-                    window.request_animation_frame();
                 }))
                 .child(
                     v_flex()
@@ -611,6 +611,22 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn scrolling_the_log_away_from_its_end_stops_following_it(cx: &mut TestAppContext) {
+        let mut driver = the_log_open(cx);
+        driver.deliver(Message::LogEvent(Event::Following));
+        let entries = (0..60)
+            .map(|line| entry(&format!("line {line}"), "run-1", 9, line % 60))
+            .collect();
+        driver.deliver(Message::LogEvent(Event::Entries(entries)));
+        driver.expect_shown_in(LOG_TITLE, &["09:59:00  line 59"]);
+        assert!(driver.app(|app| app.log.as_ref().is_some_and(|log| log.at_end)));
+
+        driver.scroll_in(LOG_TITLE, "09:00:00  line 0", 200.0);
+
+        assert!(driver.app(|app| app.log.as_ref().is_some_and(|log| !log.at_end)));
+    }
+
+    #[gpui_kit::test]
     fn a_log_that_cannot_be_read_says_why_and_offers_to_try_again(cx: &mut TestAppContext) {
         let mut driver = the_log_open(cx);
 
@@ -641,6 +657,28 @@ mod tests {
 
         assert!(driver.app(|app| app.log.is_none()));
         assert!(!driver.has_window(LOG_TITLE));
+    }
+
+    #[gpui_kit::test]
+    fn closing_the_log_from_its_own_title_bar_closes_its_window(cx: &mut TestAppContext) {
+        let mut driver = the_log_open(cx);
+
+        // The title bar's close button tells the shell from inside the
+        // log window, which cannot be closed from outside meanwhile.
+        driver.send_from_window(LOG_TITLE, Message::LogClosed);
+
+        assert!(driver.app(|app| app.log.is_none()));
+        assert_eq!(driver.open_windows(), 1, "only the main window is left");
+    }
+
+    #[gpui_kit::test]
+    fn closing_the_window_list_from_its_own_title_bar_closes_its_window(cx: &mut TestAppContext) {
+        let mut driver = the_window_list_open(cx);
+
+        driver.send_from_window(LIST_TITLE, Message::WindowListClosed);
+
+        assert!(driver.app(|app| app.window_list.is_none()));
+        assert_eq!(driver.open_windows(), 1, "only the main window is left");
     }
 
     #[gpui_kit::test]
